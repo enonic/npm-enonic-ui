@@ -10,6 +10,7 @@ import {
   useRef,
 } from 'react';
 
+import { RequiredFieldIndicator } from '@/components/required-field-indicator';
 import { FilledOctagonAlert } from '@/icons';
 import { usePrefixedId } from '@/providers/id-provider';
 import { cn, unwrap, useComposedRefs } from '@/utils';
@@ -91,6 +92,8 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     {
       className,
       label,
+      required,
+      'aria-required': ariaRequired,
       description,
       endAddon,
       error,
@@ -108,6 +111,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     ref: ForwardedRef<HTMLTextAreaElement>,
   ) => {
     const textareaId = usePrefixedId(unwrap(id));
+    const isRequired = !!unwrap(required) || unwrap(ariaRequired) === true || unwrap(ariaRequired) === 'true';
     const effectiveReadOnly = readOnly || processing;
     const state = processing ? 'processing' : error ? 'error' : 'default';
 
@@ -155,16 +159,19 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     }, [useJsAutoSize, props.value]);
 
     return (
-      <div data-component='TextArea' className={cn('w-full', disabled && 'opacity-30', className)}>
+      <div data-component='TextArea' className={cn('group/field w-full', disabled && 'opacity-30', className)}>
         {(!!label || !!description) && (
           <div className='mb-2'>
             {label && (
-              <label htmlFor={textareaId} className='text-main block text-base font-semibold'>
-                <div className='flex items-center gap-2'>
-                  {readOnly && !processing && <LockKeyhole size={16} strokeWidth={2.5} />}
-                  {label}
-                </div>
-              </label>
+              <div className='flex items-center gap-1'>
+                <label htmlFor={textareaId} className='text-main block text-base font-semibold'>
+                  <div className='flex items-center gap-2'>
+                    {readOnly && !processing && <LockKeyhole size={16} strokeWidth={2.5} />}
+                    {label}
+                  </div>
+                </label>
+                {isRequired && <RequiredFieldIndicator />}
+              </div>
             )}
 
             {description && <div className='text-subtle text-sm'>{description}</div>}
@@ -180,6 +187,8 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           <textarea
             ref={composedRef}
             id={textareaId}
+            required={required}
+            aria-required={unwrap(required) ? true : ariaRequired}
             aria-invalid={!processing && error ? true : undefined}
             aria-busy={processing || undefined}
             className={cn(
