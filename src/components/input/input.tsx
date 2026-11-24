@@ -2,6 +2,7 @@ import { cva } from 'class-variance-authority';
 import { LockKeyhole } from 'lucide-react';
 import { type ComponentPropsWithoutRef, type ForwardedRef, forwardRef, type ReactNode, type Ref } from 'react';
 
+import { RequiredFieldIndicator } from '@/components/required-field-indicator';
 import { FilledOctagonAlert } from '@/icons';
 import { usePrefixedId } from '@/providers/id-provider';
 import { cn, unwrap } from '@/utils';
@@ -129,6 +130,7 @@ const InputRoot = forwardRef<HTMLInputElement, InputProps>(
     const describedBy =
       [unwrap(ariaDescribedBy), description && descriptionId, hasError && errorId].filter(Boolean).join(' ') ||
       undefined;
+    const isRequired = !!unwrap(required) || unwrap(ariaRequired) === true || unwrap(ariaRequired) === 'true';
     const effectiveReadOnly = readOnly || processing;
     const state = processing ? 'processing' : error ? 'error' : 'default';
 
@@ -137,11 +139,12 @@ const InputRoot = forwardRef<HTMLInputElement, InputProps>(
         {(!!label || !!description) && (
           <div className='mb-2'>
             {label && (
-              <label htmlFor={inputId} className='text-main block text-base font-semibold'>
-                <div className='flex items-center gap-2'>
-                  {readOnly && !processing && <LockKeyhole size={16} strokeWidth={2.5} />}
-                  {label}
-                </div>
+              <label htmlFor={inputId} className='text-main block text-base font-semibold [overflow-wrap:anywhere]'>
+                {readOnly && !processing && (
+                  <LockKeyhole size={16} strokeWidth={2.5} className='me-2 inline-block align-text-bottom' />
+                )}
+                {label}
+                {isRequired && <RequiredFieldIndicator />}
               </label>
             )}
 
