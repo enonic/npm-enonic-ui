@@ -70,6 +70,11 @@ export type InputProps = {
   label?: string;
   description?: ReactNode;
   error?: string;
+  /**
+   * Announces error changes through a polite live region. Defaults to `true`.
+   * Set to `false` when the consumer handles announcements; the error stays in `aria-describedby`.
+   */
+  errorLive?: boolean;
   startAddon?: string | ReactNode;
   endAddon?: string | ReactNode;
   disabled?: boolean;
@@ -101,6 +106,7 @@ const InputRoot = forwardRef<HTMLInputElement, InputProps>(
       label,
       description,
       error,
+      errorLive = true,
       startAddon,
       endAddon,
       id,
@@ -195,7 +201,7 @@ const InputRoot = forwardRef<HTMLInputElement, InputProps>(
 
         <div
           id={errorId}
-          aria-live='polite'
+          aria-live={errorLive ? 'polite' : undefined}
           aria-atomic='true'
           className={cn('text-error flex items-center gap-2 leading-5', hasError && 'mt-2')}
         >
