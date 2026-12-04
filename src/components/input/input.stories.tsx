@@ -36,6 +36,12 @@ export default {
       control: 'text',
       description: 'Validation message that triggers error state when present',
     },
+    errorLive: {
+      control: 'boolean',
+      description:
+        'Announces error changes through a polite live region; disable when handling announcements elsewhere',
+      table: { defaultValue: { summary: 'true' } },
+    },
     disabled: {
       control: 'boolean',
       description: 'Prevents interaction and applies disabled styling',
@@ -519,4 +525,22 @@ function HighlightDemo(): ReactElement {
 export const Highlight: Story = {
   name: 'Features / Highlight',
   render: () => <HighlightDemo />,
+};
+
+export const NonLiveError: Story = {
+  name: 'Behavior / Non-Live Error',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Set `errorLive={false}` when announcing errors elsewhere. The message remains visible and linked to the input through `aria-describedby`.',
+      },
+    },
+  },
+  args: {
+    label: 'Username',
+    defaultValue: 'ab',
+    error: 'Username must be at least 3 characters long',
+    errorLive: false,
+  },
 };
