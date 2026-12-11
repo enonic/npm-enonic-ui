@@ -1,3 +1,4 @@
+import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5,6 +6,7 @@ import { visualizer } from 'rollup-plugin-visualizer';
 import dts from 'vite-plugin-dts';
 import EnvironmentPlugin from 'vite-plugin-environment';
 import { defineConfig } from 'vite-plus';
+import { playwright } from 'vite-plus/test/browser-playwright';
 
 // `vp` (oxc) loads this config as native ESM where `__dirname` is undefined.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -263,11 +265,38 @@ export default defineConfig({
       },
     },
   },
-  // Storybook runs on Preact only, so these tests are the one place the source runs on React.
   test: {
-    environment: 'jsdom',
-    include: ['src/**/*.test.{ts,tsx}'],
-    setupFiles: ['src/testing/setup.ts'],
+    projects: [
+      // Storybook runs on Preact only, so these tests are the one place the source runs on React.
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          environment: 'jsdom',
+          include: ['src/**/*.test.{ts,tsx}'],
+          setupFiles: ['src/testing/setup.ts'],
+        },
+      },
+      // Runs the `play` functions of stories tagged `interactions-smoke` on Preact, in a real browser.
+      {
+        extends: true,
+        plugins: [
+          storybookTest({
+            configDir: path.resolve(__dirname, '.storybook'),
+            tags: { include: ['interactions-smoke'] },
+          }),
+        ],
+        test: {
+          name: 'storybook',
+          browser: {
+            enabled: true,
+            provider: playwright(),
+            headless: true,
+            instances: [{ browser: 'chromium' }],
+          },
+        },
+      },
+    ],
   },
   resolve: {
     alias: {

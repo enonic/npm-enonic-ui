@@ -82,10 +82,7 @@ jobs:
         run: pnpm build:storybook
 
       - name: Run interactions smoke tests
-        run: |
-          pnpm exec http-server storybook-static --port 6006 --silent &
-          pnpm exec wait-on tcp:127.0.0.1:6006
-          pnpm test:storybook --url http://127.0.0.1:6006
+        run: pnpm test:storybook
 
   react-doctor:
     name: React Doctor

@@ -1,4 +1,5 @@
 import { withThemeByClassName } from '@storybook/addon-themes';
+import { render } from 'preact';
 import { themes } from 'storybook/theming';
 
 import type { Preview } from '@storybook/preact-vite';
@@ -10,11 +11,6 @@ const isDark = 'matchMedia' in globalThis && globalThis.matchMedia('(prefers-col
 
 const preview: Preview = {
   parameters: {
-    options: {
-      storySort: {
-        order: ['Getting Started', ['Introduction', 'Installation', 'Theming'], 'Components', 'Design'],
-      },
-    },
     controls: {
       matchers: {
         color: /(background|color)$/i,
@@ -25,11 +21,16 @@ const preview: Preview = {
       theme: isDark ? themes.dark : themes.light,
     },
     a11y: {
-      // Surface axe-core findings in the panel without failing anything. There is
-      // no test runner wired up yet, so 'error' would have no effect today; 'todo'
-      // documents the intent to fix without blocking the dev workflow.
+      // Surface axe-core findings in the panel without failing anything. 'error' would
+      // fail `pnpm test:storybook`; 'todo' documents the intent to fix without blocking it.
       test: 'todo',
     },
+  },
+  // ! @storybook/preact returns no teardown from `renderToCanvas`. The Vitest addon runs all stories
+  // ! of a file in one document, so without this a story stays mounted under the next one and an
+  // ! open dialog keeps its focus trap.
+  beforeEach: ({ canvasElement }) => {
+    return () => render(null, canvasElement);
   },
   initialGlobals: {
     // Run the accessibility checks automatically on every story.
