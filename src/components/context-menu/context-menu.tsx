@@ -907,19 +907,21 @@ const ContextMenuSubContent = forwardRef<HTMLDivElement, ContextMenuSubContentPr
       side,
     });
 
+    const parentSafeAreaCheckRef = parentContent.safeAreaCheckRef;
+
     // Register our safe-triangle check with the parent Content so it can suppress
     // sibling hover activation while the user is traveling toward this submenu.
     useEffect(() => {
       if (!open) {
-        parentContent.safeAreaCheckRef.current = null;
+        parentSafeAreaCheckRef.current = null;
         return;
       }
-      parentContent.safeAreaCheckRef.current = isInSafeArea;
+      parentSafeAreaCheckRef.current = isInSafeArea;
       return () => {
         // oxlint-disable-next-line react/exhaustive-deps -- intentional teardown of a stable context ref on unmount
-        parentContent.safeAreaCheckRef.current = null;
+        parentSafeAreaCheckRef.current = null;
       };
-    }, [open, isInSafeArea, parentContent]);
+    }, [open, isInSafeArea, parentSafeAreaCheckRef]);
 
     const portalContainer = usePortalContainer();
 
