@@ -10,10 +10,17 @@ import {
   useRef,
 } from 'react';
 
+import { RequiredFieldIndicator } from '@/components/required-field-indicator';
 import { FilledOctagonAlert } from '@/icons';
 import { usePrefixedId } from '@/providers/id-provider';
 import { cn, unwrap, useComposedRefs } from '@/utils';
 import { SUPPORTS_FIELD_SIZING } from '@/utils/feature-support';
+
+const LABEL_ROW_CLASS_NAME = cn('relative flex items-baseline gap-x-1', '@max-sm/field:block');
+const LABEL_CLASS_NAME = cn(
+  'text-main block min-w-0 text-base font-semibold [overflow-wrap:anywhere]',
+  'after:absolute after:inset-0 @max-sm/field:inline',
+);
 
 const adjustTextareaHeight = (el: HTMLTextAreaElement): void => {
   el.style.height = 'auto';
@@ -56,6 +63,8 @@ export type TextAreaProps = {
   description?: ReactNode;
   endAddon?: ReactNode;
   error?: string;
+  /** Identifies `error` as a missing-value error, which replaces the required focus hint while displayed. */
+  requiredError?: boolean;
   disabled?: boolean;
   readOnly?: boolean;
   /**
@@ -91,9 +100,12 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     {
       className,
       label,
+      required,
+      'aria-required': ariaRequired,
       description,
       endAddon,
       error,
+      requiredError,
       id,
       disabled,
       readOnly,
@@ -108,6 +120,8 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     ref: ForwardedRef<HTMLTextAreaElement>,
   ) => {
     const textareaId = usePrefixedId(unwrap(id));
+    const hasError = !processing && !!error;
+    const isRequired = !!unwrap(required) || unwrap(ariaRequired) === true || unwrap(ariaRequired) === 'true';
     const effectiveReadOnly = readOnly || processing;
     const state = processing ? 'processing' : error ? 'error' : 'default';
 
@@ -155,16 +169,25 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     }, [useJsAutoSize, props.value]);
 
     return (
-      <div data-component='TextArea' className={cn('w-full', disabled && 'opacity-30', className)}>
+      <div data-component='TextArea' className={cn('group/field w-full', disabled && 'opacity-30', className)}>
         {(!!label || !!description) && (
-          <div className='mb-2'>
+          <div className='@container/field mb-2'>
             {label && (
-              <label htmlFor={textareaId} className='text-main block text-base font-semibold'>
-                <div className='flex items-center gap-2'>
-                  {readOnly && !processing && <LockKeyhole size={16} strokeWidth={2.5} />}
-                  {label}
-                </div>
-              </label>
+              <div className={LABEL_ROW_CLASS_NAME}>
+                <label htmlFor={textareaId} className={LABEL_CLASS_NAME}>
+                  <div className='flex items-center gap-2 @max-sm/field:contents'>
+                    {readOnly && !processing && (
+                      <LockKeyhole
+                        size={16}
+                        strokeWidth={2.5}
+                        className='@max-sm/field:me-2 @max-sm/field:inline-block @max-sm/field:align-text-bottom'
+                      />
+                    )}
+                    {label}
+                  </div>
+                </label>
+                {isRequired && <RequiredFieldIndicator requiredError={hasError && requiredError} />}
+              </div>
             )}
 
             {description && <div className='text-subtle text-sm'>{description}</div>}
@@ -180,7 +203,9 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           <textarea
             ref={composedRef}
             id={textareaId}
-            aria-invalid={!processing && error ? true : undefined}
+            required={required}
+            aria-required={unwrap(required) ? true : ariaRequired}
+            aria-invalid={hasError || undefined}
             aria-busy={processing || undefined}
             className={cn(
               'w-full flex-1 px-4.5 py-3 text-base',
@@ -213,7 +238,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           )}
         </div>
 
-        {!processing && error && (
+        {hasError && (
           <div className='text-error mt-2 flex items-center gap-2 leading-5'>
             <FilledOctagonAlert size={16} className='shrink-0' />
             {error}

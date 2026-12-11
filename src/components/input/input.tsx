@@ -2,9 +2,16 @@ import { cva } from 'class-variance-authority';
 import { LockKeyhole } from 'lucide-react';
 import { type ComponentPropsWithoutRef, type ForwardedRef, forwardRef, type ReactNode, type Ref } from 'react';
 
+import { RequiredFieldIndicator } from '@/components/required-field-indicator';
 import { FilledOctagonAlert } from '@/icons';
 import { usePrefixedId } from '@/providers/id-provider';
 import { cn, unwrap } from '@/utils';
+
+const LABEL_ROW_CLASS_NAME = cn('relative flex items-baseline gap-x-1', '@max-sm/field:block');
+const LABEL_CLASS_NAME = cn(
+  'text-main block min-w-0 text-base font-semibold [overflow-wrap:anywhere]',
+  'after:absolute after:inset-0 @max-sm/field:inline',
+);
 
 const inputContainerVariants = cva(
   [
@@ -75,6 +82,8 @@ export type InputProps = {
    * Set to `false` when the consumer handles announcements; the error stays in `aria-describedby`.
    */
   errorLive?: boolean;
+  /** Identifies `error` as a missing-value error, which replaces the required focus hint while displayed. */
+  requiredError?: boolean;
   startAddon?: string | ReactNode;
   endAddon?: string | ReactNode;
   disabled?: boolean;
@@ -107,6 +116,7 @@ const InputRoot = forwardRef<HTMLInputElement, InputProps>(
       description,
       error,
       errorLive = true,
+      requiredError,
       startAddon,
       endAddon,
       id,
@@ -129,20 +139,30 @@ const InputRoot = forwardRef<HTMLInputElement, InputProps>(
     const describedBy =
       [unwrap(ariaDescribedBy), description && descriptionId, hasError && errorId].filter(Boolean).join(' ') ||
       undefined;
+    const isRequired = !!unwrap(required) || unwrap(ariaRequired) === true || unwrap(ariaRequired) === 'true';
     const effectiveReadOnly = readOnly || processing;
     const state = processing ? 'processing' : error ? 'error' : 'default';
 
     return (
-      <div data-component='Input' className={cn('w-full', disabled && 'opacity-30', className)}>
+      <div data-component='Input' className={cn('group/field w-full', disabled && 'opacity-30', className)}>
         {(!!label || !!description) && (
-          <div className='mb-2'>
+          <div className='@container/field mb-2'>
             {label && (
-              <label htmlFor={inputId} className='text-main block text-base font-semibold'>
-                <div className='flex items-center gap-2'>
-                  {readOnly && !processing && <LockKeyhole size={16} strokeWidth={2.5} />}
-                  {label}
-                </div>
-              </label>
+              <div className={LABEL_ROW_CLASS_NAME}>
+                <label htmlFor={inputId} className={LABEL_CLASS_NAME}>
+                  <div className='flex items-center gap-2 @max-sm/field:contents'>
+                    {readOnly && !processing && (
+                      <LockKeyhole
+                        size={16}
+                        strokeWidth={2.5}
+                        className='@max-sm/field:me-2 @max-sm/field:inline-block @max-sm/field:align-text-bottom'
+                      />
+                    )}
+                    {label}
+                  </div>
+                </label>
+                {isRequired && <RequiredFieldIndicator requiredError={hasError && requiredError} />}
+              </div>
             )}
 
             {description && (
