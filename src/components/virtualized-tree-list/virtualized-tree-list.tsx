@@ -236,7 +236,7 @@ export type VirtualizedTreeListRootProps<TData = unknown> = {
 
   /** Render function that receives items and helper props */
   children: (props: VirtualizedTreeListRenderProps<TData>) => ReactNode;
-} & Omit<ComponentPropsWithoutRef<'div'>, 'children'>;
+} & Omit<ComponentPropsWithoutRef<'div'>, 'children' | 'onSelectionChange'>;
 
 //
 // * VirtualizedTreeListRoot
