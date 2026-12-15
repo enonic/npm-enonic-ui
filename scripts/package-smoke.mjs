@@ -148,6 +148,8 @@ const esmProbe = framework => `
 
 // Consumers pass lucide icons into the library's icon props. Preact apps map `react` to `preact/compat` in
 // `paths`, which also retypes the shipped .d.ts, so a type that holds under React can fail only there.
+// The tree lists take their own callback props next to the `div` props. Preact 11.3 added a DOM
+// `onSelectionChange` handler, and the two signatures intersected into a type no callback satisfies.
 const typesProbe = framework => ({
   'tsconfig.json': JSON.stringify({
     compilerOptions: {
@@ -170,12 +172,39 @@ const typesProbe = framework => ({
     include: ['probe.tsx'],
   }),
   'probe.tsx': `
-    import { Button, IconButton, Link, Tab, type LucideIcon } from '${PKG.name}';
+    import {
+      Button,
+      IconButton,
+      Link,
+      Tab,
+      TreeList,
+      VirtualizedTreeList,
+      type LucideIcon,
+    } from '${PKG.name}';
     import { Plus } from 'lucide-react';
     ${framework === 'preact' ? "import { Minus } from 'lucide-preact';" : 'const Minus: LucideIcon = Plus;'}
 
+    const onSelectionChange = (selection: ReadonlySet<string>): void => void selection.size;
+    const onActiveChange = (active: string | undefined | null): void => void active;
+    const onExpandedChange = (expanded: ReadonlySet<string>): void => void expanded.size;
+    const onActivate = (id: string): void => void id;
+
     export const Probe = () => (
       <>
+        <TreeList
+          onSelectionChange={onSelectionChange}
+          onActiveChange={onActiveChange}
+          onExpandedChange={onExpandedChange}
+          onActivate={onActivate}
+        />
+        <VirtualizedTreeList
+          items={[]}
+          onSelectionChange={onSelectionChange}
+          onActiveChange={onActiveChange}
+          onActivate={onActivate}
+        >
+          {() => null}
+        </VirtualizedTreeList>
         <Button startIcon={Plus} endIcon={Minus} label='Go' />
         <IconButton icon={Plus} aria-label='Go' />
         <Link href='#' leftIcon={Minus}>Go</Link>
@@ -317,7 +346,7 @@ const main = () => {
       fs.writeFileSync(path.join(dir, file), content);
     }
     const types = tryRun('npx', ['--no-install', 'tsc', '-p', '.'], dir);
-    check(`${fixture.name}: lucide icons typecheck`, () => assert(types.ok, types.out));
+    check(`${fixture.name}: consumer props typecheck`, () => assert(types.ok, types.out));
 
     // Negative control: if removing a dependency the bundle needs does not break the import, the
     // fixture is resolving from somewhere else and every check above is meaningless.

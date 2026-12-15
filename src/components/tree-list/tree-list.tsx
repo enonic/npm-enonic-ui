@@ -146,7 +146,7 @@ export type TreeListRootProps = {
    * @default true
    */
   clearSelectionOnEscape?: boolean;
-} & ComponentPropsWithoutRef<'div'>;
+} & Omit<ComponentPropsWithoutRef<'div'>, 'onSelectionChange'>;
 
 const TreeListRoot = forwardRef<HTMLDivElement, TreeListRootProps>(
   (
