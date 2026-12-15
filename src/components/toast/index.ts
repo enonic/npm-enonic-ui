@@ -1,2 +1,2 @@
-export type { ToastIconProps, ToastProps, ToastTone } from './toast';
+export type { ToastCountdown, ToastIconProps, ToastProps, ToastTone } from './toast';
 export { Toast } from './toast';

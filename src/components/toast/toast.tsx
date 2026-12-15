@@ -21,7 +21,11 @@ import { useControlledState } from '@/hooks';
 import { ToastProvider, usePhrases, useToast } from '@/providers';
 import { cn } from '@/utils';
 
+import { handleToastNavigation } from './toast-navigation';
+import { type ToastCountdown, ToastProgress } from './toast-progress';
 import { toastPhrases } from './toast.phrases';
+
+export type { ToastCountdown } from './toast-progress';
 
 export type ToastProps = {
   id?: string | number;
@@ -29,6 +33,10 @@ export type ToastProps = {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   withClose?: boolean;
+  /** Called for Up/Down on the body, or when no control remains in that direction. The caller owns stack navigation. */
+  onNavigationBoundary?: (direction: 'up' | 'down') => void;
+  /** Optional perimeter countdown. The caller owns the timer, pausing and dismissal. */
+  countdown?: ToastCountdown;
   children?: ReactNode;
 } & Omit<ComponentPropsWithoutRef<'div'>, 'id'>;
 
@@ -94,10 +102,11 @@ const ToastDescription = forwardRef<HTMLParagraphElement, { asChild?: boolean } 
 );
 ToastDescription.displayName = 'Toast.Description';
 
-const ToastLink = forwardRef<HTMLAnchorElement, LinkProps>(({ className, ...props }, ref): ReactElement => {
+const ToastLink = forwardRef<HTMLAnchorElement, LinkProps>(({ className, tabIndex, ...props }, ref): ReactElement => {
   return (
     <Link
       data-component='Toast.Link'
+      tabIndex={tabIndex ?? -1}
       ref={ref}
       external={false}
       data-tone='inverse'
@@ -109,10 +118,11 @@ const ToastLink = forwardRef<HTMLAnchorElement, LinkProps>(({ className, ...prop
 ToastLink.displayName = 'Toast.Link';
 
 const ToastButton = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<typeof Button>>(
-  ({ className, children, ...props }, ref): ReactElement => {
+  ({ className, children, tabIndex, ...props }, ref): ReactElement => {
     return (
       <Button
         data-component='Toast.Button'
+        tabIndex={tabIndex ?? -1}
         ref={ref}
         variant='outline'
         size='md'
@@ -129,7 +139,7 @@ ToastButton.displayName = 'Toast.Button';
 const ToastClose = forwardRef<
   HTMLButtonElement,
   { asChild?: boolean; 'aria-label'?: string } & Omit<IconButtonProps, 'icon' | 'aria-label'>
->(({ asChild, 'aria-label': ariaLabel, onClick, children, className, ...props }, ref): ReactElement => {
+>(({ asChild, 'aria-label': ariaLabel, onClick, children, className, tabIndex, ...props }, ref): ReactElement => {
   const { setOpen } = useToast();
   const t = usePhrases(toastPhrases);
 
@@ -142,7 +152,14 @@ const ToastClose = forwardRef<
 
   if (asChild) {
     return (
-      <Slot data-component='Toast.Close' ref={ref} onClick={handleClick} aria-label={ariaLabel} {...props}>
+      <Slot
+        data-component='Toast.Close'
+        ref={ref}
+        tabIndex={tabIndex ?? -1}
+        onClick={handleClick}
+        aria-label={ariaLabel}
+        {...props}
+      >
         {children}
       </Slot>
     );
@@ -151,6 +168,7 @@ const ToastClose = forwardRef<
   return (
     <IconButton
       data-component='Toast.Close'
+      tabIndex={tabIndex ?? -1}
       ref={ref}
       icon={X}
       iconSize='lg'
@@ -222,7 +240,11 @@ const ToastRoot = forwardRef<HTMLDivElement, ToastProps>(
       defaultOpen = true,
       onOpenChange,
       withClose,
+      countdown,
       className,
+      tabIndex,
+      onKeyDown,
+      onNavigationBoundary,
       role,
       'aria-live': ariaLive,
       children,
@@ -249,24 +271,36 @@ const ToastRoot = forwardRef<HTMLDivElement, ToastProps>(
 
     return (
       <ToastProvider value={{ setOpen, setIconSlot, tone, setTone }}>
+        {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Focusable toasts retain their live-region role while delegating keyboard access to their controls. */}
         <div
           data-component='Toast'
+          data-toast-root
           ref={ref}
           id={toastId}
           data-toast-id={toastId}
           data-click-outside-ignore
           role={role ?? defaultRole}
           aria-live={ariaLive ?? defaultAriaLive}
+          tabIndex={tabIndex ?? 0}
           className={cn(
-            // Custom properties to make the focus ring look correct in any theme
+            // Keep the controls' focus rings readable in either theme.
             '[--color-ring-offset:var(--color-surface-tertiary)] [--color-ring:var(--color-ring-alt)]',
-            'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center',
+            'relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center',
             'w-full max-w-130 gap-2.5 p-5',
             'border-bdr-soft bg-surface-tertiary text-alt rounded-lg border',
+            'focus-visible:outline-none',
+            'before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:mr-1 before:w-0.75',
+            // A foreground border keeps the indicator visible in forced-colors mode.
+            'before:border-subtle focus-visible:before:border-main before:rounded-none before:border-l-3 before:opacity-0 before:content-[""] focus-within:before:opacity-100',
             className,
           )}
           {...rest}
+          onKeyDown={event => {
+            onKeyDown?.(event);
+            handleToastNavigation(event, onNavigationBoundary);
+          }}
         >
+          {countdown != null && <ToastProgress {...countdown} />}
           {iconSlot}
           <div className='row-start-1 flex w-full flex-col gap-1 text-left'>{contentChildren}</div>
           <div
