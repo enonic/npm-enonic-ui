@@ -10,6 +10,12 @@ export default defineConfig({
         files: ['src/components/skeleton/skeleton.tsx', 'src/hooks/use-overflow-detection.ts'],
         rules: ['react-doctor/effect-needs-cleanup'],
       },
+      {
+        // `sync()` rearms a captured timer; the effect clears its latest handle and removes the media listener.
+        // The rule cannot trace that recursive helper. Unmount cleanup is covered in toast.test.tsx.
+        files: ['src/components/toast/toast-progress.tsx'],
+        rules: ['react-doctor/effect-needs-cleanup'],
+      },
     ],
   },
   rules: {
