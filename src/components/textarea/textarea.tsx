@@ -10,6 +10,7 @@ import {
   useRef,
 } from 'react';
 
+import { RequiredFieldIndicator } from '@/components/required-field-indicator';
 import { FilledOctagonAlert } from '@/icons';
 import { usePrefixedId } from '@/providers/id-provider';
 import { cn, unwrap, useComposedRefs } from '@/utils';
@@ -91,6 +92,8 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     {
       className,
       label,
+      required,
+      'aria-required': ariaRequired,
       description,
       endAddon,
       error,
@@ -108,6 +111,8 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     ref: ForwardedRef<HTMLTextAreaElement>,
   ) => {
     const textareaId = usePrefixedId(unwrap(id));
+    const hasError = !processing && !!error;
+    const isRequired = !!unwrap(required) || unwrap(ariaRequired) === true || unwrap(ariaRequired) === 'true';
     const effectiveReadOnly = readOnly || processing;
     const state = processing ? 'processing' : error ? 'error' : 'default';
 
@@ -159,11 +164,12 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
         {(!!label || !!description) && (
           <div className='mb-2'>
             {label && (
-              <label htmlFor={textareaId} className='text-main block text-base font-semibold'>
-                <div className='flex items-center gap-2'>
-                  {readOnly && !processing && <LockKeyhole size={16} strokeWidth={2.5} />}
-                  {label}
-                </div>
+              <label htmlFor={textareaId} className='text-main block text-base font-semibold [overflow-wrap:anywhere]'>
+                {readOnly && !processing && (
+                  <LockKeyhole size={16} strokeWidth={2.5} className='me-2 inline-block align-text-bottom' />
+                )}
+                {label}
+                {isRequired && <RequiredFieldIndicator />}
               </label>
             )}
 
@@ -180,7 +186,9 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           <textarea
             ref={composedRef}
             id={textareaId}
-            aria-invalid={!processing && error ? true : undefined}
+            required={required}
+            aria-required={unwrap(required) ? true : ariaRequired}
+            aria-invalid={hasError || undefined}
             aria-busy={processing || undefined}
             className={cn(
               'w-full flex-1 px-4.5 py-3 text-base',
@@ -213,7 +221,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           )}
         </div>
 
-        {!processing && error && (
+        {hasError && (
           <div className='text-error mt-2 flex items-center gap-2 leading-5'>
             <FilledOctagonAlert size={16} className='shrink-0' />
             {error}

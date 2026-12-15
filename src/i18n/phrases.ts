@@ -1,6 +1,7 @@
 import { comboboxPhrases } from '@/components/combobox/combobox.phrases';
 import { datePickerPhrases } from '@/components/date-picker/date-picker.phrases';
 import { dialogPhrases } from '@/components/dialog/dialog.phrases';
+import { requiredFieldIndicatorPhrases } from '@/components/required-field-indicator/required-field-indicator.phrases';
 import { searchFieldPhrases } from '@/components/search-field/search-field.phrases';
 import { stepperPhrases } from '@/components/stepper/stepper.phrases';
 import { tabPhrases } from '@/components/tab/tab.phrases';
@@ -18,6 +19,7 @@ export const uiPhrases = mergePhrases([
   comboboxPhrases,
   datePickerPhrases,
   dialogPhrases,
+  requiredFieldIndicatorPhrases,
   searchFieldPhrases,
   stepperPhrases,
   tabPhrases,
