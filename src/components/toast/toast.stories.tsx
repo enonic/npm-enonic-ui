@@ -54,7 +54,7 @@ export const WithIcon: Story = {
       </Toast>
       <Toast>
         <Toast.Icon>
-          <Bell className='text-alt' strokeWidth={2} aria-hidden='true' />
+          <Bell strokeWidth={2} aria-hidden='true' />
         </Toast.Icon>
         <Toast.Description>Custom: Using a custom Bell icon.</Toast.Description>
       </Toast>

@@ -49,7 +49,7 @@ const toastIconVariants = cva('row-start-1 flex size-6 flex-none items-center ju
       info: '[&_svg]:fill-info',
       warning: '[&_svg]:fill-warn',
       error: '[&_svg]:fill-error',
-      custom: 'text-surface-tertiary',
+      custom: 'text-inherit',
     },
   },
   defaultVariants: {
@@ -67,7 +67,7 @@ const ToastTitle = forwardRef<HTMLHeadingElement, { asChild?: boolean } & Compon
       <Comp
         data-component='Toast.Title'
         ref={ref}
-        className={cn('text-alt text-lg font-semibold', className)}
+        className={cn('text-main text-lg font-semibold', className)}
         {...props}
       >
         {children}
@@ -100,8 +100,7 @@ const ToastLink = forwardRef<HTMLAnchorElement, LinkProps>(({ className, ...prop
       data-component='Toast.Link'
       ref={ref}
       external={false}
-      data-tone='inverse'
-      className={cn('text-md w-fit', className)}
+      className={cn('text-main text-md w-fit', className)}
       {...props}
     />
   );
@@ -116,7 +115,7 @@ const ToastButton = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<typeo
         ref={ref}
         variant='outline'
         size='md'
-        className={cn('border-alt text-alt hover:bg-notification-secondary bg-transparent px-2', className)}
+        className={cn('border-bdr-strong text-main hover:bg-btn-secondary-hover bg-transparent px-2', className)}
         {...props}
       >
         {children}
@@ -159,7 +158,7 @@ const ToastClose = forwardRef<
       title={t('enonic.ui.toast.close')}
       variant='text'
       size='sm'
-      className={cn('text-alt hover:bg-btn-tertiary-hover hover:text-alt bg-transparent', className)}
+      className={cn('text-main hover:bg-btn-secondary-hover hover:text-main bg-transparent', className)}
       onClick={handleClick}
       {...props}
     />
@@ -195,7 +194,7 @@ const ToastIcon = ({ tone, children, className }: ToastIconProps): null => {
 
     return (
       <div data-component='Toast.Icon' className={toastIconVariants({ variant: resolvedTone, className })}>
-        <IconComponent className='text-surface-tertiary scale-125' size={24} strokeWidth={2} aria-hidden='true' />
+        <IconComponent className='text-surface-primary scale-125' size={24} strokeWidth={2} aria-hidden='true' />
       </div>
     );
   }, [children, resolvedTone, className]);
@@ -259,10 +258,10 @@ const ToastRoot = forwardRef<HTMLDivElement, ToastProps>(
           aria-live={ariaLive ?? defaultAriaLive}
           className={cn(
             // Custom properties to make the focus ring look correct in any theme
-            '[--color-ring-offset:var(--color-surface-tertiary)] [--color-ring:var(--color-ring-alt)]',
+            '[--color-ring-offset:var(--color-surface-primary)] [--color-ring:var(--color-main)]',
             'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center',
             'w-full max-w-130 gap-2.5 p-5',
-            'border-bdr-soft bg-surface-tertiary text-alt rounded-lg border',
+            'border-bdr-soft bg-surface-primary text-main rounded-lg border',
             className,
           )}
           {...rest}
