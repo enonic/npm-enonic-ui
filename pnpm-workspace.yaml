@@ -1,9 +1,11 @@
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.4000
-  vite-plus: ^1.9.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: ^1.11.1
 
 overrides:
   vite: 'catalog:'
+  # Remove when the Preact preset's HTML parser pulls in css-what >=8.1.0.
+  'css-select@5.2.2>css-what': '8.1.0'
 
 peerDependencyRules:
   allowAny:
