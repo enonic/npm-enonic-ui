@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { Button } from '@/components/button';
+import { PausableToastsDemo } from '@/testing/pausable-toasts-demo';
 import { StaggeredToastsDemo } from '@/testing/staggered-toasts-demo';
 import { PerimeterCountdownDemo } from '@/testing/toast-countdown-demo';
 
@@ -387,6 +388,12 @@ export const StaggeredNotificationsTab: Story = {
 export const StaggeredNotificationsNativeTab: Story = {
   name: 'Behavior / Staggered notifications with native Tab controls',
   render: () => <StaggeredToastsDemo navigation='native' />,
+};
+
+export const StaggeredNotificationsPausable: Story = {
+  name: 'Behavior / Staggered notifications with pausable timers',
+  parameters: { layout: 'padded' },
+  render: () => <PausableToastsDemo />,
 };
 
 export const StaggeredNotificationsTest: Story = {
