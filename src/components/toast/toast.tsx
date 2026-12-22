@@ -21,7 +21,10 @@ import { useControlledState } from '@/hooks';
 import { ToastProvider, usePhrases, useToast } from '@/providers';
 import { cn } from '@/utils';
 
+import { type ToastCountdown, ToastProgress } from './toast-progress';
 import { toastPhrases } from './toast.phrases';
+
+export type { ToastCountdown } from './toast-progress';
 
 export type ToastProps = {
   id?: string | number;
@@ -29,6 +32,8 @@ export type ToastProps = {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   withClose?: boolean;
+  /** Optional countdown bar. The caller owns the timer, pausing and dismissal. */
+  countdown?: ToastCountdown;
   children?: ReactNode;
 } & Omit<ComponentPropsWithoutRef<'div'>, 'id'>;
 
@@ -222,6 +227,7 @@ const ToastRoot = forwardRef<HTMLDivElement, ToastProps>(
       defaultOpen = true,
       onOpenChange,
       withClose,
+      countdown,
       className,
       role,
       'aria-live': ariaLive,
@@ -260,13 +266,14 @@ const ToastRoot = forwardRef<HTMLDivElement, ToastProps>(
           className={cn(
             // Custom properties to make the focus ring look correct in any theme
             '[--color-ring-offset:var(--color-surface-tertiary)] [--color-ring:var(--color-ring-alt)]',
-            'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center',
+            'relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center',
             'w-full max-w-130 gap-2.5 p-5',
             'border-bdr-soft bg-surface-tertiary text-alt rounded-lg border',
             className,
           )}
           {...rest}
         >
+          {countdown != null && <ToastProgress {...countdown} />}
           {iconSlot}
           <div className='row-start-1 flex w-full flex-col gap-1 text-left'>{contentChildren}</div>
           <div

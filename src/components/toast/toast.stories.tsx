@@ -1,7 +1,9 @@
 import { Bell } from 'lucide-react';
 import { useState } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { Button } from '@/components/button';
+import { ToastCountdownDemo } from '@/testing/toast-countdown-demo';
 
 import type { Meta, StoryObj } from '@storybook/preact-vite';
 
@@ -182,4 +184,70 @@ export const InSmallContainer: Story = {
       </Toast>
     </div>
   ),
+};
+
+export const CountdownBar: Story = {
+  name: 'Features / Countdown bar',
+  render: () => <ToastCountdownDemo />,
+};
+
+export const CountdownBarTest: Story = {
+  name: 'Tests / Countdown bar',
+  tags: ['!dev', '!autodocs', 'interactions-smoke'],
+  render: () => <ToastCountdownDemo durationMs={60_000} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Show toast' }));
+    const toast = canvas.getByRole('status');
+    const progress = toast.querySelector<HTMLElement>('[data-component="Toast.Progress"]')!;
+    const fill = progress.firstElementChild!.firstElementChild!;
+    await waitFor(() => expect(fill.getAnimations().some(animation => animation.playState === 'running')).toBe(true));
+    await expect(toast.hasAttribute('tabindex')).toBe(false);
+    await userEvent.click(canvas.getByRole('button', { name: 'Pause countdown' }));
+    await expect(progress.getAttribute('data-paused')).toBe('true');
+    await expect(fill.getAnimations()).toHaveLength(0);
+    await userEvent.click(canvas.getByRole('button', { name: 'Resume countdown' }));
+    await waitFor(() => expect(fill.getAnimations().some(animation => animation.playState === 'running')).toBe(true));
+    await userEvent.tab();
+    await expect(document.activeElement).toBe(within(toast).getByRole('link', { name: 'View details' }));
+    await userEvent.tab();
+    await expect(document.activeElement).toBe(within(toast).getByRole('button', { name: 'Close notification' }));
+    await userEvent.tab();
+    const undo = within(toast).getByRole('button', { name: 'Undo' });
+    await expect(document.activeElement).toBe(undo);
+    await userEvent.keyboard('{ArrowLeft}{ArrowRight}{ArrowUp}{ArrowDown}');
+    await expect(document.activeElement).toBe(undo);
+    await userEvent.tab();
+    await expect(document.activeElement).toBe(canvas.getByRole('button', { name: 'Continue work' }));
+    await userEvent.tab({ shift: true });
+    await expect(document.activeElement).toBe(undo);
+    await userEvent.tab({ shift: true });
+    await userEvent.keyboard(' ');
+    await expect(canvas.queryByRole('status')).toBeNull();
+  },
+};
+
+export const NativeControlsTest: Story = {
+  ...WithAction,
+  name: 'Tests / Native controls',
+  tags: ['!dev', '!autodocs', 'interactions-smoke'],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Open toast' }));
+    const toast = canvasElement.querySelector<HTMLElement>('[data-component="Toast"]')!;
+    const controls = within(toast);
+    await expect(toast.hasAttribute('tabindex')).toBe(false);
+    await userEvent.tab({ shift: true });
+    const action = controls.getByRole('button', { name: 'Notify me' });
+    await expect(document.activeElement).toBe(action);
+    await userEvent.keyboard('{ArrowUp}{ArrowDown}{ArrowLeft}{ArrowRight}');
+    await expect(document.activeElement).toBe(action);
+    await userEvent.tab({ shift: true });
+    await expect(document.activeElement).toBe(controls.getByRole('button', { name: 'Close notification' }));
+    await userEvent.tab({ shift: true });
+    await expect(document.activeElement).toBe(controls.getByRole('link', { name: 'View status' }));
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    await expect(canvasElement.querySelector('[data-component="Toast"]')).toBeNull();
+  },
 };
