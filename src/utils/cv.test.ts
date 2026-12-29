@@ -132,13 +132,21 @@ describe('cv matches cva 0.7.1', () => {
 
 describe('cv matches cva 0.7.1 for every definition in the library', async () => {
   const sources = import.meta.glob<string>(
-    ['../**/*.{ts,tsx}', '!../**/*.stories.tsx', '!../**/*.test.ts', '!../**/*.d.ts', '!./cv.ts'],
+    [
+      '../**/*.{ts,tsx}',
+      '!../**/*.stories.tsx',
+      '!../**/*.test.{ts,tsx}',
+      '!../testing/**',
+      '!../**/*.d.ts',
+      '!./cv.ts',
+    ],
     { query: '?raw', import: 'default', eager: true },
   );
   const modules = import.meta.glob([
     '../**/*.{ts,tsx}',
     '!../**/*.stories.tsx',
-    '!../**/*.test.ts',
+    '!../**/*.test.{ts,tsx}',
+    '!../testing/**',
     '!../**/*.d.ts',
     '!./cv.ts',
   ]);

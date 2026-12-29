@@ -1,4 +1,4 @@
-import { type ClassValue, clsx } from 'cn';
+import { type ClassValue, clsx } from './clsx';
 
 type ClassProp =
   | { class: ClassValue; className?: never }

@@ -18,7 +18,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { IconButton } from '@/components/icon-button/icon-button';
+import { IconButton, type IconButtonProps } from '@/components/icon-button/icon-button';
 import { useClickOutside, useControlledState, useScrollLock } from '@/hooks';
 import {
   PortalProvider,
@@ -29,15 +29,17 @@ import {
   useStepperOptional,
 } from '@/providers';
 import { type DialogContextValue, DialogProvider, useDialog } from '@/providers/dialog-provider';
-import { FocusContainerContext } from '@/providers/focus-container-provider';
+import { FocusContainerContext, type FocusContainerRegistry } from '@/providers/focus-container-provider';
 import { cn, useComposedRefs } from '@/utils';
-import { containsDeep, getActiveElement, getAutofocusTarget, getRoot } from '@/utils/dom';
+import { containsDeep, getActiveElement, getAutofocusTarget, getRoot, isShadowRoot } from '@/utils/dom';
 
 import { Button } from '../button';
 import { getStepperPanelId, Stepper, type StepperDotsProps } from '../stepper';
 import {
   activateDialogScope,
   DialogActionContext,
+  DIALOG_SHORTCUT_BOUNDARY_ATTRIBUTE,
+  DIALOG_SHORTCUT_BOUNDARY_VALUE,
   type DialogActionRegistration,
   type DialogActionScope,
   type DialogShortcutType,
@@ -55,9 +57,43 @@ type DialogFocusState = {
   previous: HTMLElement | null | undefined;
   /** Set by a content whose `onCloseAutoFocus` prevented the default restore. */
   restorePrevented: boolean;
+  /** The open content and the root it renders in, read on close for the deferred restore. */
+  content: HTMLElement | null;
+  contentRoot: Document | ShadowRoot | null;
 };
 
 const DialogFocusContext = createContext<MutableRefObject<DialogFocusState> | null>(null);
+
+// Focus dropped with content inside a shadow root reads as one of the hosts that root sits under.
+const isContentRootHost = (contentRoot: Document | ShadowRoot | null, focused: Element): boolean => {
+  let root = contentRoot;
+  while (isShadowRoot(root)) {
+    if (root.host === focused) return true;
+    root = getRoot(root.host);
+  }
+  return false;
+};
+
+// The document sees only the host of a closed root and only the `<iframe>` of another frame, so focus
+// is read through the content's root: the held closed root, or the frame's document while it has focus.
+const getFocusedFromContent = (contentRoot: Document | ShadowRoot | null): Element | null => {
+  if (isShadowRoot(contentRoot)) return getActiveElement(contentRoot) ?? getActiveElement();
+  const frame = contentRoot?.defaultView?.frameElement;
+  if (frame != null && getActiveElement() === frame) return getActiveElement(contentRoot);
+  return getActiveElement();
+};
+
+// ? Focus is free to restore when it was dropped with the content or still sits in it. Anything
+// ? else claimed it during the deferral — a menu opened right after closing — and keeps it.
+const isFocusUnclaimed = (content: HTMLElement | null, contentRoot: Document | ShadowRoot | null): boolean => {
+  const focused = getFocusedFromContent(contentRoot);
+  return (
+    focused == null ||
+    focused === focused.ownerDocument.body ||
+    isContentRootHost(contentRoot, focused) ||
+    containsDeep(content, focused)
+  );
+};
 
 //
 // * Dialog
@@ -83,7 +119,12 @@ const DialogRoot = ({
   children,
 }: DialogRootProps): ReactElement => {
   const [open, setOpen] = useControlledState(controlledOpen, defaultOpen, onOpenChange);
-  const focusStateRef = useRef<DialogFocusState>({ previous: undefined, restorePrevented: false });
+  const focusStateRef = useRef<DialogFocusState>({
+    previous: undefined,
+    restorePrevented: false,
+    content: null,
+    contentRoot: null,
+  });
   const [titleId, setTitleId] = useState<string>();
   const [descriptionId, setDescriptionId] = useState<string>();
   const isUsingStepper = Boolean(step || defaultStep || onStepChange);
@@ -99,7 +140,7 @@ const DialogRoot = ({
     }
     const focusState = focusStateRef.current;
     return () => {
-      const { previous } = focusState;
+      const { previous, content, contentRoot } = focusState;
       focusState.previous = undefined;
       // Deferred past the focus trap teardown — while still listening, its focusout handler would
       // catch this focus change and redirect to its fallback. `restorePrevented` is read in the
@@ -108,7 +149,7 @@ const DialogRoot = ({
       requestAnimationFrame(() => {
         const { restorePrevented } = focusState;
         focusState.restorePrevented = false;
-        if (!restorePrevented) previous?.focus();
+        if (!restorePrevented && isFocusUnclaimed(content, contentRoot)) previous?.focus();
       });
     };
   }, [open, focusStateRef]);
@@ -152,7 +193,6 @@ const DialogTrigger = forwardRef<HTMLButtonElement, DialogTriggerProps>(
     return (
       <Comp
         data-component='Dialog.Trigger'
-        // @ts-expect-error - Preact's ForwardedRef type is incompatible with Radix UI Slot's expected ref type
         ref={ref}
         onClick={handleClick}
         {...(!asChild && { type: 'button' })}
@@ -266,6 +306,10 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
     const parentScope = useContext(DialogActionContext);
     const escapeHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
     const portalContainersRef = useRef<HTMLElement[]>([]);
+    const acknowledgedContainersRef = useRef<HTMLElement[]>([]);
+    const pendingFocusRequestsRef = useRef(new Set<{ container: HTMLElement; focus: () => void }>());
+    const focusRequestsEnabledRef = useRef(open);
+    focusRequestsEnabledRef.current = open;
     const modalRef = useRef(modal);
     modalRef.current = modal;
     const actionScope = useMemo<DialogActionScope>(() => {
@@ -278,14 +322,20 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
         actions: { primary: [], secondary: [] },
         onEscape: event => escapeHandlerRef.current(event),
         containsShortcutEvent: event => {
-          const content = contentRef.current;
-          const document = content?.ownerDocument;
-          // Hidden step panels can leave focus on body; only modal dialogs accept that fallback.
-          if (modalRef.current && document != null && (event.target === document || event.target === document.body)) {
-            return true;
+          // Keep widget ownership on the scope so older helpers and listeners honor it too.
+          const boundaries = getActionBoundaries();
+          for (const target of event.composedPath()) {
+            if ((target as Node).nodeType !== 1) continue;
+            const element = target as Element;
+            if (element.getAttribute(DIALOG_SHORTCUT_BOUNDARY_ATTRIBUTE) === DIALOG_SHORTCUT_BOUNDARY_VALUE)
+              return false;
+            // Stop at this dialog or its portal before reaching an outer widget boundary.
+            if (boundaries.includes(element)) return true;
           }
-          const path = event.composedPath();
-          return getActionBoundaries().some(boundary => path.includes(boundary));
+
+          const document = contentRef.current?.ownerDocument;
+          // Hidden step panels can leave focus on body; only modal dialogs accept that fallback.
+          return modalRef.current && document != null && (event.target === document || event.target === document.body);
         },
         getActionBoundaries,
         focusContent: () => {
@@ -294,7 +344,8 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
         },
       };
     }, [parentScope]);
-    const [portalContainers, setPortalContainers] = useState<HTMLElement[]>([]);
+    const [registryVersion, setRegistryVersion] = useState(0);
+    const portalContainers = portalContainersRef.current;
 
     const composedRef = useComposedRefs(ref, contentRef);
 
@@ -311,11 +362,36 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
 
     // Registry for portaled content (e.g., Combobox.Popup) to register with focus trap.
     // See docs/patterns.md — "Focus Trap with Portaled Content"
-    const focusContainerRegistry = useMemo(
+    const focusContainerRegistry = useMemo<FocusContainerRegistry>(
       () => ({
-        register: (element: HTMLElement) =>
-          setPortalContainers(prev => (prev.includes(element) ? prev : [...prev, element])),
-        unregister: (element: HTMLElement) => setPortalContainers(prev => prev.filter(el => el !== element)),
+        register: element => {
+          if (portalContainersRef.current.includes(element)) return;
+          portalContainersRef.current = [...portalContainersRef.current, element];
+          setRegistryVersion(version => version + 1);
+        },
+        unregister: element => {
+          for (const request of pendingFocusRequestsRef.current) {
+            if (containsDeep(element, request.container)) pendingFocusRequestsRef.current.delete(request);
+          }
+          acknowledgedContainersRef.current = acknowledgedContainersRef.current.filter(
+            container => container !== element,
+          );
+          if (!portalContainersRef.current.includes(element)) return;
+          portalContainersRef.current = portalContainersRef.current.filter(container => container !== element);
+          setRegistryVersion(version => version + 1);
+        },
+        requestFocus: (container, focus) => {
+          if (!focusRequestsEnabledRef.current || !container.isConnected) return () => undefined;
+          if (acknowledgedContainersRef.current.some(boundary => containsDeep(boundary, container))) {
+            focus();
+            return () => undefined;
+          }
+          const request = { container, focus };
+          pendingFocusRequestsRef.current.add(request);
+          return () => {
+            pendingFocusRequestsRef.current.delete(request);
+          };
+        },
       }),
       [],
     );
@@ -327,6 +403,38 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
       result.push(...portalContainers);
       return result.length > 0 ? result : undefined;
     }, [portalContainers]);
+
+    // Preact runs hook layout effects before FocusTrap.componentDidUpdate. Only a passive
+    // effect can acknowledge the container snapshot delivered to that class component.
+    useEffect(() => {
+      if (!open || !focusRequestsEnabledRef.current) return;
+      const content = contentRef.current;
+      const snapshot = containerElements ?? (content ? [content] : []);
+      acknowledgedContainersRef.current = snapshot.filter(
+        container => container === content || portalContainersRef.current.includes(container),
+      );
+      // Focus callbacks can enqueue or cancel other requests; serve only this snapshot.
+      const pendingRequests = [...pendingFocusRequestsRef.current];
+      for (const request of pendingRequests) {
+        if (!pendingFocusRequestsRef.current.has(request)) continue;
+        if (!request.container.isConnected) {
+          pendingFocusRequestsRef.current.delete(request);
+        } else if (acknowledgedContainersRef.current.some(boundary => containsDeep(boundary, request.container))) {
+          pendingFocusRequestsRef.current.delete(request);
+          request.focus();
+        }
+      }
+    }, [open, registryVersion, containerElements]);
+
+    // Render owns `focusRequestsEnabledRef`: a StrictMode cleanup and re-run must leave requests enabled.
+    useLayoutEffect(() => {
+      if (!open) return;
+      const pendingFocusRequests = pendingFocusRequestsRef.current;
+      return () => {
+        acknowledgedContainersRef.current = [];
+        pendingFocusRequests.clear();
+      };
+    }, [open]);
 
     useScrollLock(open && modal);
 
@@ -347,8 +455,7 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
 
     useLayoutEffect(() => {
       escapeHandlerRef.current = handleEscapeKey;
-      portalContainersRef.current = portalContainers;
-    }, [handleEscapeKey, portalContainers]);
+    }, [handleEscapeKey]);
 
     useLayoutEffect(() => {
       const document = contentRef.current?.ownerDocument;
@@ -369,6 +476,8 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
           focusStateRef.current.previous = activeElement instanceof HTMLElement ? activeElement : null;
         }
         focusStateRef.current.restorePrevented = false;
+        focusStateRef.current.content = contentRef.current;
+        focusStateRef.current.contentRoot = getRoot(contentRef.current);
       }
 
       // ? Deferred past this commit: Preact runs layout effects before `componentDidMount`, so the
@@ -528,7 +637,6 @@ const DialogClose = forwardRef<HTMLButtonElement, DialogCloseProps>(
     return (
       <Comp
         data-component='Dialog.Close'
-        // @ts-expect-error - Preact's ForwardedRef type is incompatible with Radix UI Slot's expected ref type
         ref={ref}
         onClick={handleClick}
         {...(!asChild && { type: 'button' })}
@@ -594,7 +702,6 @@ const DialogShortcut = forwardRef<HTMLButtonElement, DialogShortcutProps>(
     return (
       <Comp
         data-component='Dialog.Shortcut'
-        // @ts-expect-error - Preact's ForwardedRef type is incompatible with Radix UI Slot's expected ref type
         ref={composedRef}
         aria-keyshortcuts={shortcutEnabled ? getDialogShortcutKeys(shortcut) : undefined}
         aria-busy={pending || undefined}
@@ -624,7 +731,7 @@ const useDialogAriaId = <T extends HTMLElement>(
   const generatedId = usePrefixedId();
   const resolvedId = id ?? generatedId;
   const elementRef = useRef<T>(null);
-  const registeredIdRef = useRef<string>();
+  const registeredIdRef = useRef<string | undefined>(undefined);
 
   useLayoutEffect(() => {
     const element = elementRef.current;
@@ -658,7 +765,6 @@ const DialogTitle = forwardRef<HTMLHeadingElement, DialogTitleProps>(
     return (
       <Comp
         data-component='Dialog.Title'
-        // @ts-expect-error - Preact's ForwardedRef type is incompatible with Radix UI Slot's expected ref type
         ref={composedRef}
         id={titleId}
         className={cn('text-2xl font-semibold', className)}
@@ -688,13 +794,7 @@ const DialogDescription = forwardRef<HTMLParagraphElement, DialogDescriptionProp
     const Comp = asChild ? Slot : 'p';
 
     return (
-      <Comp
-        data-component='Dialog.Description'
-        // @ts-expect-error - Preact's ForwardedRef type is incompatible with Radix UI Slot's expected ref type
-        ref={composedRef}
-        id={descriptionId}
-        {...props}
-      >
+      <Comp data-component='Dialog.Description' ref={composedRef} id={descriptionId} {...props}>
         {children}
       </Comp>
     );
@@ -752,7 +852,7 @@ DialogFooter.displayName = 'Dialog.Footer';
 // * DialogDefaultClose
 //
 
-type DialogDefaultCloseProps = Partial<ComponentPropsWithoutRef<typeof IconButton>>;
+type DialogDefaultCloseProps = Partial<IconButtonProps>;
 
 const DialogDefaultClose = forwardRef<HTMLButtonElement, DialogDefaultCloseProps>(
   ({ 'aria-label': ariaLabel, ...props }, ref): ReactElement => {

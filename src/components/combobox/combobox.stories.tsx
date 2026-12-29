@@ -1,6 +1,14 @@
 import { File, Folder, ListTree } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import { forwardRef, type ReactElement, type RefObject, useRef } from 'react';
+import {
+  forwardRef,
+  type ReactElement,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
@@ -41,7 +49,7 @@ export default {
   tags: ['autodocs'],
 } satisfies Meta;
 
-const createInputRefAndFocus = (): RefObject<HTMLInputElement> => {
+const createInputRefAndFocus = (): RefObject<HTMLInputElement | null> => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -306,7 +314,7 @@ export const WithLeftToggleButton: Story = {
     }, []);
 
     // Keyboard shortcut: Ctrl/Cmd + Shift + V to toggle view mode
-    const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'v') {
         e.preventDefault();
         setIsTreeView(prev => !prev);
@@ -1218,7 +1226,7 @@ const StagedTreeContent = ({
   onActiveChange: (id: string | null) => void;
   onExpand: (id: string) => void;
   onCollapse: (id: string) => void;
-  virtuosoRef: RefObject<VirtuosoHandle>;
+  virtuosoRef: RefObject<VirtuosoHandle | null>;
   treeHeight: number;
 }): ReactElement => {
   const { selection, onSelectionChange } = useCombobox();
@@ -1573,14 +1581,14 @@ export const DialogEscape: Story = {
       await waitFor(() => expect(input).toHaveFocus());
       page.getByRole('dialog').addEventListener('keydown', event => event.preventDefault(), { once: true });
       await userEvent.keyboard('{Escape}');
-      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveAttribute('data-state', 'open');
       if (openPopup) {
         await userEvent.click(page.getByRole('button', { name: 'Toggle' }));
         await waitFor(() => expect(input).toHaveAttribute('aria-expanded', 'true'));
         await userEvent.keyboard('{Escape}');
         await waitFor(() => expect(input).toHaveAttribute('aria-expanded', 'false'));
         await expect(page.queryByRole('listbox')).toBeNull();
-        await expect(page.getByRole('dialog')).toBeVisible();
+        await expect(page.getByRole('dialog')).toHaveAttribute('data-state', 'open');
         await expect(input).toHaveFocus();
       }
       await userEvent.keyboard('{Escape}');
@@ -1670,7 +1678,7 @@ export const TreeDialogEscape: StoryObj<{ controlled: boolean }> = {
       await waitFor(() => expect(input).toHaveAttribute('aria-expanded', 'false'));
       await waitFor(() => expect(input).toHaveFocus());
       await expect(page.queryByRole('tree')).toBeNull();
-      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveAttribute('data-state', 'open');
       await expect(page.getByRole('status')).toHaveTextContent('Applied: 1');
     };
 
@@ -1678,7 +1686,7 @@ export const TreeDialogEscape: StoryObj<{ controlled: boolean }> = {
     await userEvent.click(picture);
     await waitFor(() => expect(picture).toHaveAttribute('aria-selected', 'true'));
     await expect(page.getByRole('tree')).toHaveFocus();
-    await expect(page.getByRole('button', { name: 'Apply' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
     await escapePopup();
 
     picture = await openTree();

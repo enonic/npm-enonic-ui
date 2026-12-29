@@ -19,7 +19,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
+import { dialogShortcutBoundaryProps, isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
 import { IconButton } from '@/components/icon-button';
 import { Selector } from '@/components/selector';
 import {
@@ -44,6 +44,7 @@ import {
   usePrefixedId,
 } from '@/providers';
 import { cn, getIsMobile, subscribeToMobileChanges, unwrap, useComposedRefs } from '@/utils';
+import { isPortaledEvent } from '@/utils/dom';
 
 import { datePickerPhrases } from './date-picker.phrases';
 
@@ -406,7 +407,7 @@ const DatePickerGrid = ({
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     onKeyDown?.(event);
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || isPortaledEvent(event) || isDialogShortcutEvent(event)) return;
 
     switch (event.key) {
       case 'ArrowLeft':
@@ -428,7 +429,6 @@ const DatePickerGrid = ({
       case ' ':
       case 'Spacebar':
       case 'Enter':
-        if (isDialogShortcutEvent(event)) return;
         event.preventDefault();
         if (!isDateDisabled(activeDate)) {
           selectDate(activeDate);
@@ -555,7 +555,7 @@ const DatePickerMonthSelect = forwardRef<HTMLButtonElement, DatePickerMonthSelec
     } = useDatePicker();
     const t = usePhrases(datePickerPhrases);
     const options = useMemo(() => getMonthOptions(locale, monthFormat), [locale, monthFormat]);
-    const isDisabled = disabled as boolean | undefined;
+    const isDisabled = disabled;
     const isActive = headerActive === monthSelectId;
     const triggerRef = useRef<HTMLButtonElement>(null);
     const composedRefs = useComposedRefs(ref, triggerRef);
@@ -699,7 +699,7 @@ const DatePickerYearSelect = forwardRef<HTMLButtonElement, DatePickerYearSelectP
       () => Array.from({ length: maxYear - minYear + 1 }, (_, index) => minYear + index),
       [minYear, maxYear],
     );
-    const isDisabled = disabled as boolean | undefined;
+    const isDisabled = disabled;
     const isActive = headerActive === yearSelectId;
     const triggerRef = useRef<HTMLButtonElement>(null);
     const composedRefs = useComposedRefs(ref, triggerRef);
@@ -988,7 +988,7 @@ DatePickerHeader.displayName = 'DatePicker.Header';
 
 export type DatePickerContentProps = {
   /** Optional reference to an anchor element for positioning (defaults to trigger) */
-  anchorRef?: RefObject<HTMLElement>;
+  anchorRef?: RefObject<HTMLElement | null>;
   forceMount?: boolean;
   className?: string;
   children?: ReactNode;
@@ -1049,7 +1049,7 @@ const DatePickerContent = forwardRef<HTMLDivElement, DatePickerContentProps>(
     }, [open, portalContainer]);
 
     // Register with parent focus trap (e.g., Dialog) when in portal mode
-    usePortalFocusContainer(contentRef, isPortalMode);
+    const requestFocus = usePortalFocusContainer(contentRef, open && isPortalMode);
 
     useClickOutside({
       enabled: open,
@@ -1058,18 +1058,16 @@ const DatePickerContent = forwardRef<HTMLDivElement, DatePickerContentProps>(
       onClose: () => setOpen(false),
     });
 
-    useEffect(() => {
+    useLayoutEffect(() => {
       if (!open) return;
-      if (!contentRef.current) return;
-      const grid = contentRef.current.querySelector('[role="grid"]');
-      if (grid instanceof HTMLElement) {
-        grid.focus();
-      }
-    }, [open]);
+      return requestFocus(() => {
+        contentRef.current?.querySelector<HTMLElement>('[role="grid"]')?.focus();
+      });
+    }, [open, requestFocus]);
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
       onKeyDown?.(event);
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isPortaledEvent(event)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         setOpen(false);
@@ -1110,6 +1108,7 @@ const DatePickerContent = forwardRef<HTMLDivElement, DatePickerContentProps>(
       // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
       <div
         data-component='DatePicker.Content'
+        {...dialogShortcutBoundaryProps(open)}
         ref={composedRefs}
         id={contentId}
         role='dialog'
@@ -1190,7 +1189,7 @@ const DatePickerTrigger = forwardRef<HTMLButtonElement, DatePickerTriggerProps>(
           aria-expanded={open}
           aria-controls={open ? contentId : undefined}
           data-active={open}
-          disabled={disabled as boolean | undefined}
+          disabled={disabled}
           onClick={handleClick}
           onKeyDown={handleKeyDown}
           className={cn('data-[active=true]:bg-btn-active data-[active=true]:text-alt', className)}
@@ -1205,7 +1204,6 @@ const DatePickerTrigger = forwardRef<HTMLButtonElement, DatePickerTriggerProps>(
     return (
       <Comp
         data-component='DatePicker.Trigger'
-        // @ts-expect-error - Radix Slot ref type is incompatible with ForwardedRef
         ref={composedRefs}
         id={triggerId}
         aria-haspopup='dialog'
@@ -1352,7 +1350,7 @@ export type DatePickerRootProps = {
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
-  focusOnCloseRef?: RefObject<HTMLElement>;
+  focusOnCloseRef?: RefObject<HTMLElement | null>;
   month?: Date;
   defaultMonth?: Date;
   onMonthChange?: (month: Date) => void;
@@ -1547,7 +1545,7 @@ const DatePickerRoot = ({
   const handleInlineKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>): void => {
       onKeyDown?.(event);
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isPortaledEvent(event)) return;
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       const target = event.target as HTMLElement | null;
       const headerItem = target?.closest(
@@ -1576,6 +1574,7 @@ const DatePickerRoot = ({
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div
         data-component='DatePicker.Root'
+        {...dialogShortcutBoundaryProps(open)}
         className={
           children
             ? className

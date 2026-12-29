@@ -16,7 +16,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
+import { dialogShortcutBoundaryProps, isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
 import {
   type FloatingProps,
   toFloatingStyle,
@@ -46,7 +46,7 @@ import {
   usePrefixedId,
 } from '@/providers';
 import { cn, useComposedRefs } from '@/utils';
-import { getActiveElement } from '@/utils/dom';
+import { getActiveElement, isPortaledEvent } from '@/utils/dom';
 
 //
 // * MenubarContentContext (internal)
@@ -204,11 +204,11 @@ const MenubarNav = forwardRef<HTMLDivElement, MenubarNavProps>(
     const handleKeyDown_ = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>): void => {
         onKeyDown?.(e);
+        if (isPortaledEvent(e) || isDialogShortcutEvent(e)) return;
 
         // ArrowDown opens menu if active item is a menu trigger
         const isActionKey = e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ';
         if (isActionKey && active) {
-          if (isDialogShortcutEvent(e)) return;
           const activeElement = getItemElement(active);
           if (activeElement && activeElement.getAttribute('aria-haspopup') === 'menu') {
             e.preventDefault();
@@ -235,6 +235,7 @@ const MenubarNav = forwardRef<HTMLDivElement, MenubarNavProps>(
     const handleBlur = useCallback(
       (e: React.FocusEvent<HTMLDivElement>): void => {
         onBlur?.(e);
+        if (isPortaledEvent(e)) return;
 
         // Check if focus is leaving the menubar structure entirely
         const relatedTarget = e.relatedTarget;
@@ -317,7 +318,7 @@ export type MenubarButtonProps = {
   asChild?: boolean;
   className?: string;
   children: ReactNode;
-} & Omit<ComponentPropsWithoutRef<'button'>, 'id' | 'children'>;
+} & Omit<ComponentPropsWithoutRef<'button'>, 'id' | 'children' | 'onSelect'>;
 
 const MenubarButton = forwardRef<HTMLButtonElement, MenubarButtonProps>(
   (
@@ -426,7 +427,6 @@ const MenubarButton = forwardRef<HTMLButtonElement, MenubarButtonProps>(
     return (
       <Comp
         data-component='Menubar.Button'
-        // @ts-expect-error - Preact's ForwardedRef type is incompatible with Radix UI Slot's expected ref type
         ref={composedRefs}
         id={id}
         role='menuitem'
@@ -694,6 +694,7 @@ const MenubarTrigger = forwardRef<HTMLButtonElement, MenubarTriggerProps>(
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLButtonElement>): void => {
         onKeyDown?.(e);
+        if (isDialogShortcutEvent(e)) return;
         if (disabled) return;
 
         // ArrowDown opens the menu when this trigger is active
@@ -703,7 +704,6 @@ const MenubarTrigger = forwardRef<HTMLButtonElement, MenubarTriggerProps>(
         }
         // Space and Enter also open/toggle
         else if ((e.key === ' ' || e.key === 'Enter') && !open) {
-          if (isDialogShortcutEvent(e)) return;
           e.preventDefault();
           setOpen(true);
         }
@@ -780,7 +780,7 @@ const MenubarTrigger = forwardRef<HTMLButtonElement, MenubarTriggerProps>(
     return (
       <Comp
         data-component='Menubar.Trigger'
-        // @ts-expect-error - Preact's ForwardedRef type is incompatible with Radix UI Slot's expected ref type
+        {...dialogShortcutBoundaryProps(open)}
         ref={composedRefs}
         id={menuId}
         role='menuitem'
@@ -981,6 +981,7 @@ const MenubarContent = forwardRef<HTMLDivElement, MenubarContentProps>(
     const handleKeyDown_ = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>): void => {
         onKeyDown?.(e);
+        if (isPortaledEvent(e)) return;
 
         // Escape closes menu and returns focus to the trigger
         if (e.key === 'Escape') {
@@ -1073,7 +1074,7 @@ const MenubarContent = forwardRef<HTMLDivElement, MenubarContentProps>(
     useClickOutside({
       enabled: open,
       contentRef,
-      excludeRefs: [triggerRef as React.RefObject<HTMLElement>],
+      excludeRefs: [triggerRef as React.RefObject<HTMLElement | null>],
       onPointerDownOutside,
       onInteractOutside,
       onClose: () => setOpen(false),
@@ -1101,6 +1102,7 @@ const MenubarContent = forwardRef<HTMLDivElement, MenubarContentProps>(
       <MenubarContentContext.Provider value={contentContextValue}>
         <div
           data-component='Menubar.Content'
+          {...dialogShortcutBoundaryProps(open)}
           ref={composedRefs}
           id={contentId}
           role='menu'
@@ -1177,7 +1179,7 @@ export type MenubarItemProps = {
   asChild?: boolean;
   className?: string;
   children: ReactNode;
-} & Omit<ComponentPropsWithoutRef<'div'>, 'id' | 'children'>;
+} & Omit<ComponentPropsWithoutRef<'div'>, 'id' | 'children' | 'onSelect'>;
 
 const MenubarItem = forwardRef<HTMLDivElement, MenubarItemProps>(
   (
@@ -1273,12 +1275,11 @@ const MenubarItem = forwardRef<HTMLDivElement, MenubarItemProps>(
     return (
       <Comp
         data-component='Menubar.Item'
-        // @ts-expect-error - Preact's ForwardedRef type is incompatible with Radix UI Slot's expected ref type
         ref={composedRefs}
         id={id}
         role='menuitem'
         tabIndex={tabIndex}
-        disabled={disabled}
+        {...(asChild ? { disabled } : undefined)}
         aria-disabled={disabled}
         data-active={isActive || undefined}
         data-disabled={disabled || undefined}
@@ -1484,7 +1485,7 @@ export type MenubarRadioItemProps = {
   asChild?: boolean;
   className?: string;
   children: ReactNode;
-} & Omit<ComponentPropsWithoutRef<'div'>, 'id' | 'children'>;
+} & Omit<ComponentPropsWithoutRef<'div'>, 'id' | 'children' | 'onSelect'>;
 
 const MenubarRadioItem = forwardRef<HTMLDivElement, MenubarRadioItemProps>(
   (
@@ -1541,9 +1542,10 @@ const MenubarRadioItem = forwardRef<HTMLDivElement, MenubarRadioItemProps>(
     const handleKeyDown_ = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>): void => {
         onKeyDown?.(e);
+        if (isPortaledEvent(e) || isDialogShortcutEvent(e)) return;
+
         // Space/Enter key selects the radio item
         if (e.key === ' ' || e.key === 'Enter') {
-          if (isDialogShortcutEvent(e)) return;
           e.preventDefault();
           if (!disabled) {
             setValue(value);
@@ -1610,7 +1612,6 @@ const MenubarRadioItem = forwardRef<HTMLDivElement, MenubarRadioItemProps>(
     return (
       <Comp
         data-component='Menubar.RadioItem'
-        // @ts-expect-error - Preact's ForwardedRef type is incompatible with Radix UI Slot's expected ref type
         ref={composedRefs}
         id={id}
         role='menuitemradio'

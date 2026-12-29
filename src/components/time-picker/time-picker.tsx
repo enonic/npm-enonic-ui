@@ -17,7 +17,7 @@ import {
   useState,
 } from 'react';
 
-import { isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
+import { dialogShortcutBoundaryProps, isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
 import { IconButton } from '@/components/icon-button';
 import { Selector } from '@/components/selector';
 import {
@@ -34,7 +34,7 @@ import {
 } from '@/hooks';
 import { type TimePickerContextValue, TimePickerProvider, usePhrases, usePrefixedId, useTimePicker } from '@/providers';
 import { cn, getIsMobile, subscribeToMobileChanges, unwrap, useComposedRefs } from '@/utils';
-import { getRoot } from '@/utils/dom';
+import { getRoot, isPortaledEvent } from '@/utils/dom';
 
 import { timePickerPhrases } from './time-picker.phrases';
 
@@ -150,7 +150,7 @@ const TimePickerHourSelect = forwardRef<HTMLButtonElement, TimePickerHourSelectP
     } = useTimePicker();
     const t = usePhrases(timePickerPhrases);
     const hours = useMemo(() => Array.from({ length: 24 }, (_, i) => i), []);
-    const isDisabled = disabled as boolean | undefined;
+    const isDisabled = disabled;
     const isActive = selectorActive === hourSelectId;
     const triggerRef = useRef<HTMLButtonElement>(null);
     const composedRefs = useComposedRefs(ref, triggerRef, hourTriggerRef);
@@ -275,7 +275,7 @@ const TimePickerMinuteSelect = forwardRef<HTMLButtonElement, TimePickerMinuteSel
     } = useTimePicker();
     const t = usePhrases(timePickerPhrases);
     const minutes = useMemo(() => Array.from({ length: 60 }, (_, i) => i), []);
-    const isDisabled = disabled as boolean | undefined;
+    const isDisabled = disabled;
     const isActive = selectorActive === minuteSelectId;
     const triggerRef = useRef<HTMLButtonElement>(null);
     const composedRefs = useComposedRefs(ref, triggerRef, minuteTriggerRef);
@@ -507,9 +507,8 @@ const TimePickerTrigger = forwardRef<HTMLButtonElement, TimePickerTriggerProps>(
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
       onKeyDown?.(event);
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isDialogShortcutEvent(event)) return;
       if ((event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') && !open) {
-        if (isDialogShortcutEvent(event)) return;
         event.preventDefault();
         setShouldFocusSelectors(true);
         setOpen(true);
@@ -520,6 +519,7 @@ const TimePickerTrigger = forwardRef<HTMLButtonElement, TimePickerTriggerProps>(
       return (
         <IconButton
           data-component='TimePicker.Trigger'
+          {...dialogShortcutBoundaryProps(open)}
           ref={composedRefs}
           icon={Clock}
           variant='text'
@@ -531,8 +531,7 @@ const TimePickerTrigger = forwardRef<HTMLButtonElement, TimePickerTriggerProps>(
           aria-controls={open ? contentId : undefined}
           aria-invalid={invalid || undefined}
           data-active={open}
-          // Cast: Preact Signalish<boolean> from ComponentPropsWithoutRef vs boolean
-          disabled={disabled as boolean | undefined}
+          disabled={disabled}
           onClick={handleClick}
           onKeyDown={handleKeyDown}
           className={cn('data-[active=true]:bg-btn-active data-[active=true]:text-alt', className)}
@@ -547,7 +546,7 @@ const TimePickerTrigger = forwardRef<HTMLButtonElement, TimePickerTriggerProps>(
     return (
       <Comp
         data-component='TimePicker.Trigger'
-        // @ts-expect-error - Radix Slot ref type is incompatible with ForwardedRef
+        {...dialogShortcutBoundaryProps(open)}
         ref={composedRefs}
         id={triggerId}
         aria-haspopup='dialog'
@@ -576,7 +575,7 @@ TimePickerTrigger.displayName = 'TimePicker.Trigger';
 
 export type TimePickerContentProps = {
   /** Optional reference to an anchor element for positioning (defaults to trigger) */
-  anchorRef?: RefObject<HTMLElement>;
+  anchorRef?: RefObject<HTMLElement | null>;
   className?: string;
   children?: ReactNode;
 } & FloatingProps &
@@ -636,7 +635,7 @@ const TimePickerContent = forwardRef<HTMLDivElement, TimePickerContentProps>(
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
       onKeyDown?.(event);
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isPortaledEvent(event)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         setOpen(false);
@@ -727,6 +726,7 @@ const TimePickerContent = forwardRef<HTMLDivElement, TimePickerContentProps>(
       // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
       <div
         data-component='TimePicker.Content'
+        {...dialogShortcutBoundaryProps(open)}
         ref={composedRefs}
         id={contentId}
         role='dialog'
@@ -942,7 +942,7 @@ const TimePickerRoot = ({
   const handleInlineKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>): void => {
       onKeyDown?.(event);
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isPortaledEvent(event)) return;
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       const target = event.target as HTMLElement | null;
       const selectorTrigger = target?.closest(
@@ -972,7 +972,13 @@ const TimePickerRoot = ({
     return (
       <TimePickerProvider value={contextValue}>
         {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
-        <div data-component='TimePicker.Root' className={className} onKeyDown={handleInlineKeyDown} {...props}>
+        <div
+          data-component='TimePicker.Root'
+          {...dialogShortcutBoundaryProps(open || hourSelectOpen || minuteSelectOpen)}
+          className={className}
+          onKeyDown={handleInlineKeyDown}
+          {...props}
+        >
           {children}
         </div>
       </TimePickerProvider>
@@ -994,6 +1000,7 @@ const TimePickerRoot = ({
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div
         data-component='TimePicker.Root'
+        {...dialogShortcutBoundaryProps(open || hourSelectOpen || minuteSelectOpen)}
         className={cn(
           'border-bdr-subtle bg-surface-neutral flex w-fit items-center gap-2 rounded-sm border p-3',
           shouldUseNative && 'border-none bg-transparent p-0',

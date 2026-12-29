@@ -1,6 +1,6 @@
 # Storybook
 
-Storybook runs on `@storybook/preact-vite`, so stories render under Preact only. See [runtimes.md](runtimes.md).
+Storybook runs on `@storybook/preact-vite`, so stories render under Preact 10 only. See [runtimes.md](runtimes.md).
 
 ## Story Grouping
 
@@ -41,13 +41,19 @@ Interactive stories keep state in a local `useState`, never in an external store
 
 ## Interaction Smoke Tests
 
-Stories tagged `interactions-smoke` run their `play` functions in CI through `pnpm test:storybook`.
+Stories tagged `interactions-smoke` run their `play` functions in CI through `pnpm test:storybook`. The script runs
+the `storybook` Vitest project from `vite.config.ts`: `@storybook/addon-vitest` turns each tagged story into a test and
+runs it in headless Chromium. It does not need a built or running Storybook. Run `pnpm exec playwright install chromium`
+once before the first local run.
+
+All stories of one file run in the same document, one after another. `beforeEach` in `.storybook/preview.ts` unmounts
+each story after it finishes, because `@storybook/preact` does not. A story must still not rely on state that another
+story leaves outside the canvas.
 
 ## Vite Config (`viteFinal`)
 
 `.storybook/main.ts` adjusts the Vite config Storybook merges from the root `vite.config.ts`. Each step is load-bearing:
 
 - Drops the library-only plugins (`unplugin-dts`, `visualizer`)
-- Replaces the `@storybook/react-dom-shim` alias with the absolute path of its React 18 entry. The preset misreads
-  `preact/compat` as legacy React and points the shim at a bare specifier Vite cannot resolve
-- Adds the `@` alias for `src/`
+- Adds `@preact/preset-vite`. The root config builds against React, and the preset's `react` → `preact/compat` aliases
+  are what make stories render on Preact

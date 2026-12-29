@@ -42,7 +42,7 @@ export const useBlinkAttention = <T extends HTMLElement>(
     // batching, which would otherwise let a rapid re-trigger keep the class on
     // the element across renders and the animation would never restart.
     el.classList.remove(BLINK_CLASS);
-    void el.offsetWidth;
+    el.getBoundingClientRect();
     el.classList.add(BLINK_CLASS);
     setIsBlinking(true);
 

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 
 import { isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
+import { isPortaledEvent } from '@/utils/dom';
 
 export type KeyboardNavigationConfig = {
   /**
@@ -175,6 +176,8 @@ export function useKeyboardNavigation(config: KeyboardNavigationConfig): UseKeyb
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLElement>): void => {
+      if (isPortaledEvent(e) || isDialogShortcutEvent(e)) return;
+
       const items = getItems();
       if (!items.length) {
         return;
@@ -217,7 +220,6 @@ export function useKeyboardNavigation(config: KeyboardNavigationConfig): UseKeyb
 
         case 'Enter':
         case ' ':
-          if (isDialogShortcutEvent(e)) return;
           e.preventDefault();
           if (active && !isItemDisabled(active)) {
             onSelect?.(active);

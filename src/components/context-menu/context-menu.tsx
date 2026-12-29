@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
+import { dialogShortcutBoundaryProps, isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
 import {
   type FloatingProps,
   toFloatingStyle,
@@ -29,6 +29,7 @@ import {
   useScrollActiveIntoView,
   useSubmenuSafeArea,
 } from '@/hooks';
+import { useFocusOutside } from '@/hooks/use-focus-outside';
 import {
   type MenuItemOwnProps,
   menuItemVariants,
@@ -61,8 +62,20 @@ import {
   usePrefixedId,
 } from '@/providers';
 import { cn, useComposedRefs } from '@/utils';
+import { containsDeep, getActiveElement, getRoot, isPortaledEvent, isShadowRoot } from '@/utils/dom';
 
 const SUBMENU_OPEN_DELAY_MS = 100;
+
+const isContextMenuShortcutEvent = (keyEvent: KeyboardEvent | { nativeEvent: KeyboardEvent }): boolean => {
+  const event = 'nativeEvent' in keyEvent ? keyEvent.nativeEvent : keyEvent;
+  return (
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.isComposing &&
+    (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
+  );
+};
 
 //
 // * ContextMenu
@@ -124,20 +137,87 @@ export type ContextMenuTriggerProps = {
 } & Omit<ComponentPropsWithoutRef<'div'>, 'className' | 'children'>;
 
 const ContextMenuTrigger = forwardRef<HTMLDivElement, ContextMenuTriggerProps>(
-  ({ asChild, disabled = false, onContextMenu, className, children, ...props }, ref): ReactElement => {
-    const { setOpen, setPosition } = useContextMenu();
+  ({ asChild, disabled = false, onContextMenu, onKeyDown, className, children, ...props }, ref): ReactElement => {
+    const { baseId, open, setOpen, setPosition, setIsUsingKeyboard } = useContextMenu();
+    const returnFocusRef = useRef<HTMLElement | null>(null);
+
+    useLayoutEffect(() => {
+      if (open || returnFocusRef.current == null) return;
+
+      const target = returnFocusRef.current;
+      returnFocusRef.current = null;
+      const root = getRoot(target);
+      const active = (isShadowRoot(root) ? root.activeElement : null) ?? getActiveElement();
+      const focusLost =
+        active == null ||
+        active === target.ownerDocument.body ||
+        (isShadowRoot(root) && root.activeElement == null && active === root.host);
+      // A menu action may have moved focus into a dialog. Only restore focus left in the closing menu.
+      const menuOwner = active?.closest('[data-context-menu-root]')?.getAttribute('data-context-menu-root');
+      if (target.isConnected && (focusLost || menuOwner === baseId)) {
+        target.focus({ preventScroll: true });
+      }
+    }, [open, baseId]);
 
     const handleContextMenu = useCallback(
       (e: React.MouseEvent<HTMLDivElement>): void => {
-        if (disabled) {
+        if (disabled) return;
+        if (isPortaledEvent(e)) {
+          onContextMenu?.(e);
           return;
         }
+
         e.preventDefault();
         onContextMenu?.(e);
+        setIsUsingKeyboard(false);
         setPosition({ x: e.clientX, y: e.clientY });
         setOpen(true);
       },
-      [disabled, setOpen, setPosition, onContextMenu],
+      [disabled, setOpen, setPosition, setIsUsingKeyboard, onContextMenu],
+    );
+
+    const handleKeyDown = useCallback(
+      (e: React.KeyboardEvent<HTMLDivElement>): void => {
+        onKeyDown?.(e);
+        if (
+          disabled ||
+          open ||
+          e.defaultPrevented ||
+          isPortaledEvent(e) ||
+          !isContextMenuShortcutEvent(e) ||
+          !(e.target instanceof HTMLElement)
+        ) {
+          return;
+        }
+
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return;
+
+        const target = e.target;
+        const activeId = target.getAttribute('aria-activedescendant');
+        const activeItem = activeId ? getRoot(target)?.getElementById(activeId) : null;
+        const anchor = activeItem && containsDeep(e.currentTarget, activeItem) ? activeItem : target;
+        const rect = anchor.getBoundingClientRect();
+        const root = getRoot(target);
+        const focused = (isShadowRoot(root) ? root.activeElement : null) ?? getActiveElement();
+        returnFocusRef.current = focused instanceof HTMLElement ? focused : target;
+
+        // Use the same contextmenu event as a pointer opening, including the consumer's row selection handler.
+        anchor.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+            button: 0,
+            clientX: rect.left,
+            clientY: rect.bottom,
+            view: window,
+          }),
+        );
+        setIsUsingKeyboard(true);
+      },
+      [disabled, open, onKeyDown, setIsUsingKeyboard],
     );
 
     const Comp = asChild ? Slot : 'div';
@@ -145,10 +225,11 @@ const ContextMenuTrigger = forwardRef<HTMLDivElement, ContextMenuTriggerProps>(
     return (
       <Comp
         data-component='ContextMenu.Trigger'
-        // @ts-expect-error - Preact's ForwardedRef type is incompatible with Radix UI Slot's expected ref type
+        {...dialogShortcutBoundaryProps(open)}
         ref={ref}
         data-disabled={disabled || undefined}
         onContextMenu={handleContextMenu}
+        onKeyDown={handleKeyDown}
         className={className}
         {...props}
       >
@@ -204,16 +285,14 @@ ContextMenuPortal.displayName = 'ContextMenu.Portal';
  * The component that pops out when the context menu is open.
  *
  * @remarks
- * **Focus-visible behavior**: Since context menus are always opened via pointer
- * (right-click), focus rings are hidden initially to avoid visual noise. Once the
- * user presses a navigation key (ArrowUp, ArrowDown, Home, End), focus rings appear
- * and remain visible until the menu closes. This provides a clean experience for
- * pointer users while maintaining accessibility for keyboard users.
+ * **Focus-visible behavior**: Keyboard openings show focus rings immediately.
+ * Pointer openings hide them until the user presses a navigation key
+ * (ArrowUp, ArrowDown, Home, End). Rings then remain visible until the menu closes.
  */
 export type ContextMenuContentProps = {
   forceMount?: boolean;
   loop?: boolean;
-  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  onEscapeKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   onPointerDownOutside?: (event: PointerEvent) => void;
   onInteractOutside?: (event: Event) => void;
   className?: string;
@@ -238,7 +317,8 @@ const ContextMenuContent = forwardRef<HTMLDivElement, ContextMenuContentProps>(
     const menuId = `${baseId}-content`;
     const contentRef = useRef<HTMLDivElement>(null);
     const composedRefs = useComposedRefs(ref, contentRef);
-    const [isPortalMode, setIsPortalMode] = useState(false);
+    const hasSelectedRef = useRef(false);
+    const [isPortalMode, setIsPortalMode] = useState<boolean>();
 
     const [active, setActive] = useState<string | undefined>(undefined);
     const { registerItem, unregisterItem, getItems, isItemDisabled, getItemElement } = useItemRegistry();
@@ -259,19 +339,23 @@ const ContextMenuContent = forwardRef<HTMLDivElement, ContextMenuContentProps>(
     }, [open, portalContainer]);
 
     // Register with parent focus trap (e.g., Dialog) when in portal mode
-    usePortalFocusContainer(contentRef, isPortalMode);
+    const requestFocus = usePortalFocusContainer(contentRef, open && isPortalMode === true);
 
-    // Focus menu when it opens and select first selectable item
+    useLayoutEffect(() => {
+      if (open) return requestFocus(() => contentRef.current?.focus());
+    }, [open, requestFocus]);
+
+    // Select the first selectable item once per opening; items register after the content mounts.
     useEffect(() => {
-      if (open && contentRef.current) {
-        contentRef.current.focus();
-
+      if (open && !hasSelectedRef.current) {
         const items = getItems();
         const firstSelectableItem = items.find(itemId => !isItemDisabled(itemId));
         if (firstSelectableItem) {
+          hasSelectedRef.current = true;
           setActive(firstSelectableItem);
         }
       }
+      if (!open) hasSelectedRef.current = false;
     }, [open, getItems, isItemDisabled]);
 
     // Reset active item when menu closes
@@ -293,6 +377,8 @@ const ContextMenuContent = forwardRef<HTMLDivElement, ContextMenuContentProps>(
 
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>): void => {
+        if (isPortaledEvent(e)) return;
+
         if (e.key === 'Tab') {
           setOpen(false);
           return;
@@ -342,6 +428,13 @@ const ContextMenuContent = forwardRef<HTMLDivElement, ContextMenuContentProps>(
       onClose: () => setOpen(false),
     });
 
+    const registerFocusBranch = useFocusOutside({
+      enabled: open && isPortalMode !== undefined,
+      contentRef,
+      onInteractOutside,
+      onClose: () => setOpen(false),
+    });
+
     useScrollActiveIntoView({
       containerRef: contentRef,
       activeId: active,
@@ -357,9 +450,10 @@ const ContextMenuContent = forwardRef<HTMLDivElement, ContextMenuContentProps>(
         getItems,
         isItemDisabled,
         getItemElement,
+        registerFocusBranch,
         safeAreaCheckRef,
       }),
-      [active, registerItem, unregisterItem, getItems, isItemDisabled, getItemElement],
+      [active, registerItem, unregisterItem, getItems, isItemDisabled, getItemElement, registerFocusBranch],
     );
 
     if (!forceMount && !open) {
@@ -370,6 +464,8 @@ const ContextMenuContent = forwardRef<HTMLDivElement, ContextMenuContentProps>(
       <ContextMenuContentProvider value={contentContextValue}>
         <div
           data-component='ContextMenu.Content'
+          data-context-menu-root={baseId}
+          {...dialogShortcutBoundaryProps(open)}
           ref={composedRefs}
           id={menuId}
           role='menu'
@@ -688,10 +784,10 @@ const ContextMenuSubTrigger = forwardRef<HTMLDivElement, ContextMenuSubTriggerPr
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>): void => {
         onKeyDown?.(e);
+        if (isPortaledEvent(e) || isDialogShortcutEvent(e)) return;
         if (disabled) return;
 
         if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
-          if (isDialogShortcutEvent(e)) return;
           if (!open) {
             e.preventDefault();
             e.stopPropagation();
@@ -746,7 +842,7 @@ ContextMenuSubTrigger.displayName = 'ContextMenu.SubTrigger';
 export type ContextMenuSubContentProps = {
   forceMount?: boolean;
   loop?: boolean;
-  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  onEscapeKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   onPointerDownOutside?: (event: PointerEvent) => void;
   onInteractOutside?: (event: Event) => void;
   /**
@@ -777,11 +873,19 @@ const ContextMenuSubContent = forwardRef<HTMLDivElement, ContextMenuSubContentPr
     },
     ref,
   ): ReactElement | null => {
-    const { setOpen: setRootOpen, setIsUsingKeyboard } = useContextMenu();
+    const { baseId, setOpen: setRootOpen, setIsUsingKeyboard } = useContextMenu();
     const { contentId, open, setOpen, triggerRef, parentContent, subId } = useContextMenuSub();
     const contentRef = useRef<HTMLDivElement>(null);
     const composedRefs = useComposedRefs(ref, contentRef);
-    const [isPortalMode, setIsPortalMode] = useState(false);
+    const hasSelectedRef = useRef(false);
+    const [isPortalMode, setIsPortalMode] = useState<boolean>();
+    const { registerFocusBranch } = parentContent;
+
+    useLayoutEffect(() => {
+      const content = contentRef.current;
+      if (!open || !content) return;
+      return registerFocusBranch(content);
+    }, [open, registerFocusBranch]);
 
     const [active, setActive] = useState<string | undefined>(undefined);
     const { registerItem, unregisterItem, getItems, isItemDisabled, getItemElement } = useItemRegistry();
@@ -803,19 +907,21 @@ const ContextMenuSubContent = forwardRef<HTMLDivElement, ContextMenuSubContentPr
       side,
     });
 
+    const parentSafeAreaCheckRef = parentContent.safeAreaCheckRef;
+
     // Register our safe-triangle check with the parent Content so it can suppress
     // sibling hover activation while the user is traveling toward this submenu.
     useEffect(() => {
       if (!open) {
-        parentContent.safeAreaCheckRef.current = null;
+        parentSafeAreaCheckRef.current = null;
         return;
       }
-      parentContent.safeAreaCheckRef.current = isInSafeArea;
+      parentSafeAreaCheckRef.current = isInSafeArea;
       return () => {
         // oxlint-disable-next-line react/exhaustive-deps -- intentional teardown of a stable context ref on unmount
-        parentContent.safeAreaCheckRef.current = null;
+        parentSafeAreaCheckRef.current = null;
       };
-    }, [open, isInSafeArea, parentContent]);
+    }, [open, isInSafeArea, parentSafeAreaCheckRef]);
 
     const portalContainer = usePortalContainer();
 
@@ -824,24 +930,31 @@ const ContextMenuSubContent = forwardRef<HTMLDivElement, ContextMenuSubContentPr
       setIsPortalMode(contentRef.current.parentElement === portalContainer);
     }, [open, portalContainer]);
 
-    usePortalFocusContainer(contentRef, isPortalMode);
+    const requestFocus = usePortalFocusContainer(contentRef, open && isPortalMode === true);
 
-    // Focus the submenu and select first item once positioned. Gate on `isPositioned`
-    // (not `position` identity) so resize/scroll — which produce a fresh position object
-    // every time — don't reset the user's active selection.
+    // Focus once per opening, after positioning and focus-trap registration finish.
     const isPositioned = position !== null;
+    useLayoutEffect(() => {
+      if (open && isPositioned) return requestFocus(() => contentRef.current?.focus());
+    }, [open, isPositioned, requestFocus]);
+
     useEffect(() => {
-      if (open && isPositioned && contentRef.current) {
-        contentRef.current.focus();
+      if (open && isPositioned && !hasSelectedRef.current) {
         const items = getItems();
         const firstSelectableItem = items.find(itemId => !isItemDisabled(itemId));
         if (firstSelectableItem) {
+          hasSelectedRef.current = true;
           setActive(firstSelectableItem);
         }
       } else if (!open) {
-        setActive(undefined);
+        hasSelectedRef.current = false;
       }
     }, [open, isPositioned, getItems, isItemDisabled]);
+
+    // Reset selection only when closing, independently of positioning and item registration.
+    useEffect(() => {
+      if (!open) setActive(undefined);
+    }, [open]);
 
     const { handleKeyDown: handleNavKeyDown } = useKeyboardNavigation({
       getItems,
@@ -857,6 +970,8 @@ const ContextMenuSubContent = forwardRef<HTMLDivElement, ContextMenuSubContentPr
 
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>): void => {
+        if (isPortaledEvent(e) || isDialogShortcutEvent(e)) return;
+
         // ? SubContent is portaled but React synthetic events still bubble through the
         // component tree. Stop propagation on every handled key so the parent Content
         // doesn't also react to ArrowDown/Enter/etc. and move *its* active item.
@@ -886,7 +1001,6 @@ const ContextMenuSubContent = forwardRef<HTMLDivElement, ContextMenuSubContentPr
         }
 
         if (['ArrowUp', 'ArrowDown', 'Home', 'End', 'ArrowRight', 'Enter', ' '].includes(e.key)) {
-          if (isDialogShortcutEvent(e)) return;
           e.stopPropagation();
           setIsUsingKeyboard(true);
         }
@@ -926,7 +1040,7 @@ const ContextMenuSubContent = forwardRef<HTMLDivElement, ContextMenuSubContentPr
     useClickOutside({
       enabled: open,
       contentRef,
-      excludeRefs: [triggerRef as React.RefObject<HTMLElement>],
+      excludeRefs: [triggerRef as React.RefObject<HTMLElement | null>],
       onPointerDownOutside,
       onInteractOutside,
       onClose: () => setOpen(false),
@@ -947,9 +1061,10 @@ const ContextMenuSubContent = forwardRef<HTMLDivElement, ContextMenuSubContentPr
         getItems,
         isItemDisabled,
         getItemElement,
+        registerFocusBranch,
         safeAreaCheckRef,
       }),
-      [active, registerItem, unregisterItem, getItems, isItemDisabled, getItemElement],
+      [active, registerItem, unregisterItem, getItems, isItemDisabled, getItemElement, registerFocusBranch],
     );
 
     if (!forceMount && !open) {
@@ -961,6 +1076,8 @@ const ContextMenuSubContent = forwardRef<HTMLDivElement, ContextMenuSubContentPr
         <ContextMenuContentProvider value={contentContextValue}>
           <div
             data-component='ContextMenu.SubContent'
+            data-context-menu-root={baseId}
+            {...dialogShortcutBoundaryProps(open)}
             ref={composedRefs}
             id={contentId}
             role='menu'

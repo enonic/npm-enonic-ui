@@ -16,7 +16,7 @@ import {
 import { createPortal } from 'react-dom';
 
 import { Button } from '@/components/button';
-import { isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
+import { dialogShortcutBoundaryProps, isDialogShortcutEvent } from '@/components/dialog/dialog-actions';
 import { IconButton } from '@/components/icon-button/icon-button';
 import { Listbox } from '@/components/listbox';
 import { SearchField } from '@/components/search-field';
@@ -44,7 +44,7 @@ import {
 import { cn } from '@/utils';
 import { areArraysEquals } from '@/utils/array';
 import { cv } from '@/utils/cv';
-import { containsDeep, getActiveElement, getRoot } from '@/utils/dom';
+import { containsDeep, getActiveElement, getRoot, isPortaledEvent } from '@/utils/dom';
 import { useComposedRefs } from '@/utils/ref';
 
 import { comboboxPhrases } from './combobox.phrases';
@@ -58,7 +58,7 @@ const updateArrayIfChanged =
   (prev: readonly T[]): readonly T[] =>
     areArraysEquals(prev, next) ? prev : next;
 
-const containsFocusTarget = (ref: React.RefObject<HTMLElement>, target: EventTarget | null): boolean => {
+const containsFocusTarget = (ref: React.RefObject<HTMLElement | null>, target: EventTarget | null): boolean => {
   return target instanceof Node && containsDeep(ref.current, target);
 };
 
@@ -400,6 +400,8 @@ const ComboboxRoot = ({
   // tree container, their own handlers drive navigation and selection.
   const keyHandler = useCallback(
     (e: React.KeyboardEvent<HTMLElement>): void => {
+      if (isDialogShortcutEvent(e)) return;
+
       if (disabled) {
         return;
       }
@@ -409,7 +411,6 @@ const ComboboxRoot = ({
       // is driven by Space on the focused option, not Enter.
       // Also handled in Combobox.Popup for when focus has moved off the input.
       if (e.key === 'Enter' && open) {
-        if (isDialogShortcutEvent(e)) return;
         e.preventDefault();
         if (stagingEnabled) {
           applyStagedSelection();
@@ -553,12 +554,13 @@ export type ComboboxContentProps = {
 
 const ComboboxContent = forwardRef<HTMLDivElement, ComboboxContentProps>(
   ({ className, children, onBlur, ...props }, ref): ReactElement => {
-    const { contentRef } = useCombobox();
+    const { contentRef, open, stagingEnabled } = useCombobox();
     const { closeOnFocusExit } = useComboboxFocusBoundary();
 
     const handleOnBlur = useCallback(
       (e: React.FocusEvent<HTMLDivElement>): void => {
         onBlur?.(e);
+        if (isPortaledEvent(e)) return;
         closeOnFocusExit(e);
       },
       [closeOnFocusExit, onBlur],
@@ -567,6 +569,7 @@ const ComboboxContent = forwardRef<HTMLDivElement, ComboboxContentProps>(
     return (
       <div
         data-component='Combobox.Content'
+        {...dialogShortcutBoundaryProps(open && stagingEnabled)}
         ref={useComposedRefs(ref, contentRef)}
         className={cn('relative', className)}
         {...props}
@@ -856,8 +859,9 @@ const ComboboxValue = ({ className, children, ...props }: ComboboxValueProps): R
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (isDialogShortcutEvent(e)) return;
+
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        if (isDialogShortcutEvent(e)) return;
         e.preventDefault();
         setOpen(true);
       }
@@ -1045,7 +1049,7 @@ const ComboboxPopup = forwardRef<HTMLDivElement, ComboboxPopupProps>(
     const handleBlur = useCallback(
       (e: React.FocusEvent<HTMLDivElement>): void => {
         onBlur?.(e);
-        if (isPortalMode) {
+        if (isPortalMode && !isPortaledEvent(e)) {
           closeOnFocusExit(e);
         }
       },
@@ -1061,8 +1065,10 @@ const ComboboxPopup = forwardRef<HTMLDivElement, ComboboxPopupProps>(
     //              which triggers single-mode auto-close
     const handleKeyDownCapture = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>): void => {
+        if (isPortaledEvent(e)) return;
+
         onApplyTabKeyDownCapture(e);
-        if (e.defaultPrevented) {
+        if (e.defaultPrevented || isDialogShortcutEvent(e)) {
           return;
         }
 
@@ -1077,7 +1083,6 @@ const ComboboxPopup = forwardRef<HTMLDivElement, ComboboxPopupProps>(
         }
 
         if (e.key === 'Enter') {
-          if (isDialogShortcutEvent(e)) return;
           if (selectionMode === 'single' && !stagingEnabled) return;
 
           e.preventDefault();
@@ -1098,7 +1103,7 @@ const ComboboxPopup = forwardRef<HTMLDivElement, ComboboxPopupProps>(
     // so the browser delivers the keystroke to it as the next event.
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>): void => {
-        if (contentType === 'tree') return;
+        if (contentType === 'tree' || isPortaledEvent(e)) return;
         if (e.metaKey || e.ctrlKey || e.altKey) return;
 
         const isPrintable = e.key.length === 1 && e.key !== ' ';
@@ -1122,7 +1127,7 @@ const ComboboxPopup = forwardRef<HTMLDivElement, ComboboxPopupProps>(
     // Hide in portal mode until position is calculated
     const isHidden = isPortalMode && !position;
 
-    const styleOverride = (style ?? {}) as React.CSSProperties;
+    const styleOverride = style ?? {};
     const popupStyle: React.CSSProperties = isPortalMode
       ? {
           position: 'fixed',
@@ -1131,7 +1136,6 @@ const ComboboxPopup = forwardRef<HTMLDivElement, ComboboxPopupProps>(
           right: position?.right !== undefined ? `${position.right}px` : undefined,
           width: portalWidth,
           maxHeight: position?.maxHeight,
-          // eslint-disable-next-line typescript/no-misused-spread -- preact's Signalish<string | CSSProperties> trips the rule; cast above narrows intent
           ...styleOverride,
         }
       : styleOverride;
@@ -1140,6 +1144,7 @@ const ComboboxPopup = forwardRef<HTMLDivElement, ComboboxPopupProps>(
       // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- key handlers redirect to interactive descendants (listbox items / input)
       <div
         data-component='Combobox.Popup'
+        {...dialogShortcutBoundaryProps(stagingEnabled)}
         ref={composedRefs}
         data-combobox-popup=''
         // ! Non-portal mode lays the popup out in flow and ignores `side`, so
@@ -1261,17 +1266,18 @@ const ComboboxTreeContent = ({ children, className, style, ...props }: ComboboxT
   // Virtuoso needs an explicit pixel height, which the consumer sets without
   // knowing the popup was clamped. A string `style` passes through untouched —
   // spreading one would shatter it into indexed keys.
-  const consumerStyle = typeof style === 'object' && style !== null ? (style as React.CSSProperties) : undefined;
+  const consumerStyle = typeof style === 'object' && style !== null ? style : undefined;
   const consumerHeight = consumerStyle?.height;
   const mergedStyle =
     consumerStyle && typeof consumerHeight === 'number' && popupLayout?.maxHeight !== undefined
-      ? // eslint-disable-next-line typescript/no-misused-spread -- preact's Signalish<string | CSSProperties> trips the rule; cast above narrows intent
-        { ...consumerStyle, height: Math.min(consumerHeight, popupLayout.maxHeight) }
+      ? { ...consumerStyle, height: Math.min(consumerHeight, popupLayout.maxHeight) }
       : style;
 
   // Handle keyboard shortcuts from tree content
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLElement>) => {
+      if (isPortaledEvent(e) || isDialogShortcutEvent(e)) return;
+
       const focusInput = (): void => {
         inputRef.current?.focus({ focusVisible: true });
       };
@@ -1281,7 +1287,6 @@ const ComboboxTreeContent = ({ children, className, style, ...props }: ComboboxT
       // mode Space is the selection key, so Enter only commits the popup.
       // Staged mode applies staged selection.
       if (e.key === 'Enter') {
-        if (isDialogShortcutEvent(e)) return;
         if (stagingEnabled) {
           e.preventDefault();
           e.stopPropagation();

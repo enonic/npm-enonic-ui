@@ -15,6 +15,7 @@ export * from './listbox';
 export * from './menu';
 export * from './menubar';
 export * from './radio-group';
+export * from './required-field-indicator';
 export * from './search-field';
 export * from './selectable-list-item';
 export * from './selector';

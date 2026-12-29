@@ -31,7 +31,7 @@ import {
 } from '@/providers/tree-list-provider';
 import { cn, setRef } from '@/utils';
 import { cv } from '@/utils/cv';
-import { containsDeep, getActiveElement, getRoot } from '@/utils/dom';
+import { containsDeep, getActiveElement, getRoot, isPortaledEvent } from '@/utils/dom';
 
 import type { ItemInteraction, LucideIcon } from '@/types';
 
@@ -146,7 +146,7 @@ export type TreeListRootProps = {
    * @default true
    */
   clearSelectionOnEscape?: boolean;
-} & ComponentPropsWithoutRef<'div'>;
+} & Omit<ComponentPropsWithoutRef<'div'>, 'onSelectionChange'>;
 
 const TreeListRoot = forwardRef<HTMLDivElement, TreeListRootProps>(
   (
@@ -327,6 +327,8 @@ const TreeListRoot = forwardRef<HTMLDivElement, TreeListRootProps>(
 
     // State invalidation when items change (e.g., removed, collapsed, filtered)
     useEffect(() => {
+      // Wait for row registration before pruning initial controlled state.
+      if (registryVersion === 0) return;
       const registeredDomIds = getItems();
       const registeredDomIdSet = new Set(registeredDomIds);
 
@@ -415,6 +417,8 @@ const TreeListRoot = forwardRef<HTMLDivElement, TreeListRootProps>(
 
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (isPortaledEvent(e) || isDialogShortcutEvent(e)) return;
+
         // In action mode, let Space/Enter activate the focused button (don't intercept)
         if (actionModeRowId && (e.key === ' ' || e.key === 'Enter')) {
           // Don't preventDefault - let the button handle it natively
@@ -618,7 +622,6 @@ const TreeListRoot = forwardRef<HTMLDivElement, TreeListRootProps>(
         // Handle Enter for activation. In single selection mode, Enter mirrors
         // Space — it selects the active item (and fires onActivate).
         if (e.key === 'Enter' && active && canSelectById(fromDomId(active))) {
-          if (isDialogShortcutEvent(e)) return;
           e.preventDefault();
           const logicalId = fromDomId(active);
           if (selectionMode === 'single') {
@@ -755,8 +758,12 @@ const TreeListRoot = forwardRef<HTMLDivElement, TreeListRootProps>(
           aria-multiselectable={selectionMode === 'multiple' ? true : undefined}
           tabIndex={0}
           onKeyDown={handleKeyDown}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={e => {
+            if (!isPortaledEvent(e)) setFocused(true);
+          }}
+          onBlur={e => {
+            if (!isPortaledEvent(e)) setFocused(false);
+          }}
           {...props}
         >
           {children}
@@ -1014,10 +1021,7 @@ const TreeListRow = forwardRef<HTMLDivElement, TreeListRowProps>(
         data-tone={isSelected ? 'inverse' : undefined}
         data-active={isActive || undefined}
         onClick={handleClick}
-        // Preact uses onDblClick, React uses onDoubleClick. We need both for cross-framework compatibility.
-        // Spread bypasses Preact's JSX types which don't include onDoubleClick. See architecture.md.
-        onDblClick={handleDoubleClick}
-        {...{ onDoubleClick: handleDoubleClick }}
+        onDoubleClick={handleDoubleClick}
         className={cn(
           treeListRowVariants({
             active: isActive,
@@ -1111,7 +1115,7 @@ export type TreeListActionProps = {
  * accessible via F2 action mode.
  */
 export const TreeListAction = ({ children }: TreeListActionProps): ReactElement => {
-  return cloneElement(children, { tabIndex: -1 });
+  return cloneElement(children as ReactElement<{ tabIndex?: number }>, { tabIndex: -1 });
 };
 
 TreeListAction.displayName = 'TreeList.Action';
@@ -1137,7 +1141,7 @@ export const TreeListRowLevelSpacer = forwardRef<HTMLDivElement, TreeListRowLeve
       <div
         data-component='TreeList.RowLevelSpacer'
         ref={ref}
-        style={{ '--level-indent': `${calcSpacerWidth(level, levelIndent)}px` }}
+        style={{ '--level-indent': `${calcSpacerWidth(level, levelIndent)}px` } as React.CSSProperties}
         className={cn('pl-(--level-indent)', className)}
         {...props}
       />
@@ -1212,9 +1216,7 @@ export const TreeListRowExpandControl = forwardRef<HTMLButtonElement, TreeListRo
           className,
         )}
         onClick={handleClick}
-        // Preact/React dual event handler. See architecture.md for details.
-        onDblClick={e => e.stopPropagation()}
-        {...{ onDoubleClick: (e: MouseEvent) => e.stopPropagation() }}
+        onDoubleClick={e => e.stopPropagation()}
         {...props}
       />
     );
@@ -1267,8 +1269,9 @@ export const TreeListRowSelectionControl = forwardRef<HTMLDivElement, TreeListRo
 
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (isDialogShortcutEvent(e)) return;
+
         if (e.key === ' ' || e.key === 'Enter') {
-          if (isDialogShortcutEvent(e)) return;
           e.preventDefault();
           e.stopPropagation();
           const rowDomId = `${baseId}-item-${rowId}`;
@@ -1297,9 +1300,7 @@ export const TreeListRowSelectionControl = forwardRef<HTMLDivElement, TreeListRo
           tabIndex={-1}
           className={cn('flex size-4 cursor-pointer items-center', className)}
           onKeyDown={handleKeyDown}
-          // Preact/React dual event handler. See architecture.md for details.
-          onDblClick={e => e.stopPropagation()}
-          {...{ onDoubleClick: (e: MouseEvent) => e.stopPropagation() }}
+          onDoubleClick={e => e.stopPropagation()}
           {...props}
           onClick={handleClick}
         >
@@ -1319,9 +1320,7 @@ export const TreeListRowSelectionControl = forwardRef<HTMLDivElement, TreeListRo
         tabIndex={-1}
         className={cn('flex size-4 cursor-pointer items-center', className)}
         onKeyDown={handleKeyDown}
-        // Preact/React dual event handler. See architecture.md for details.
-        onDblClick={e => e.stopPropagation()}
-        {...{ onDoubleClick: (e: MouseEvent) => e.stopPropagation() }}
+        onDoubleClick={e => e.stopPropagation()}
         {...props}
         onClick={handleClick}
       >

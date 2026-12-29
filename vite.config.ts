@@ -1,4 +1,4 @@
-import preactPreset from '@preact/preset-vite';
+import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +6,7 @@ import { visualizer } from 'rollup-plugin-visualizer';
 import dts from 'vite-plugin-dts';
 import EnvironmentPlugin from 'vite-plugin-environment';
 import { defineConfig } from 'vite-plus';
+import { playwright } from 'vite-plus/test/browser-playwright';
 
 // `vp` (oxc) loads this config as native ESM where `__dirname` is undefined.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -73,8 +74,7 @@ export default defineConfig({
       'prefer-const': 'error',
       'prefer-rest-params': 'error',
       'prefer-spread': 'error',
-      // Allow-list Preact's non-standard DOM props instead of disabling the rule.
-      'react/no-unknown-property': ['error', { ignore: ['onDblClick'] }],
+      'react/no-unknown-property': 'error',
       'typescript/explicit-function-return-type': [
         'error',
         { allowExpressions: true, allowConciseArrowFunctionExpressionsStartingWithVoid: true },
@@ -122,12 +122,13 @@ export default defineConfig({
       // hooks rather than suppressing per line — tracked in #538.
       'react/refs': 'off',
       'react/set-state-in-effect': 'off',
+      // Off: every hit is a deliberate read of the current date during render (today, default time).
+      'react/purity': 'off',
       'typescript/ban-ts-comment': ['error', { minimumDescriptionLength: 10 }],
       'typescript/no-confusing-void-expression': ['error', { ignoreArrowShorthand: true, ignoreVoidOperator: true }],
       'typescript/no-mixed-enums': 'error',
 
-      // Off: react and react-dom both alias to preact/compat, so the resolver false-flags dual imports.
-      'import/no-duplicates': 'off',
+      'import/no-duplicates': 'error',
       'typescript/adjacent-overload-signatures': 'error',
       'typescript/ban-tslint-comment': 'error',
       'typescript/class-literal-property-style': 'off',
@@ -196,21 +197,18 @@ export default defineConfig({
       functions: ['cn', 'cv'],
     },
   },
+  // The library is built against React; Preact consumers alias `react` to `preact/compat`.
+  // Storybook adds the Preact preset on top of this config in `.storybook/main.ts`.
+  oxc: {
+    jsx: { runtime: 'automatic', importSource: 'react' },
+  },
   plugins: [
-    // Library build is always production: drop prefresh HMR, and strip the devtools/
-    // hook-name plugins the preset always wires in — they inject nothing without an HTML
-    // entry but still run resolveId/transform on every module. Filtered by name; if the
-    // preset renames them this degrades to the old (working) overhead, not a breakage.
-    ...preactPreset({ prefreshEnabled: false, devToolsEnabled: false }).filter(
-      p => p.name !== 'preact:devtools' && p.name !== 'preact:transform-hook-names',
-    ),
     tailwindcss(),
     EnvironmentPlugin('all'),
     dts({
       tsconfigPath: './tsconfig.build.json',
       outDirs: 'dist/types',
-      aliasesExclude: ['react', 'react-dom', 'react-dom/test-utils'],
-      exclude: ['**/*.stories.tsx', '**/*.test.ts', '.storybook/**/*'],
+      exclude: ['**/*.stories.tsx', '**/*.test.{ts,tsx}', 'src/testing/**', '.storybook/**/*'],
     }),
     visualizer({
       filename: 'dist/stats.html',
@@ -246,12 +244,8 @@ export default defineConfig({
     },
     rollupOptions: {
       external: [
-        'preact',
-        'preact-render-to-string',
-        'preact/hooks',
-        'preact/compat',
-        'react',
-        'react-dom',
+        /^react(\/.*)?$/,
+        /^react-dom(\/.*)?$/,
         '@radix-ui/react-slot',
         'focus-trap-react',
         //? Possible external dependencies
@@ -262,9 +256,6 @@ export default defineConfig({
       ],
       output: {
         globals: {
-          preact: 'Preact',
-          'preact/hooks': 'PreactHooks',
-          'preact/compat': 'PreactCompat',
           react: 'React',
           'react-dom': 'ReactDOM',
           // 'lucide-react': 'LucideReact',
@@ -275,17 +266,42 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['src/**/*.test.ts'],
-    environment: 'node',
+    projects: [
+      // Storybook runs on Preact only, so these tests are the one place the source runs on React.
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          environment: 'jsdom',
+          include: ['src/**/*.test.{ts,tsx}'],
+          setupFiles: ['src/testing/setup.ts'],
+        },
+      },
+      // Runs the `play` functions of stories tagged `interactions-smoke` on Preact, in a real browser.
+      {
+        extends: true,
+        plugins: [
+          storybookTest({
+            configDir: path.resolve(__dirname, '.storybook'),
+            tags: { include: ['interactions-smoke'] },
+          }),
+        ],
+        test: {
+          name: 'storybook',
+          browser: {
+            enabled: true,
+            provider: playwright(),
+            headless: true,
+            instances: [{ browser: 'chromium' }],
+          },
+        },
+      },
+    ],
   },
   resolve: {
     alias: {
       // Allow imports like `import { Button } from 'enonic-ui'`
       '@': path.resolve(__dirname, './src'),
-      // Aim for React, but use Preact during migration
-      'react-dom/test-utils': 'preact/test-utils',
-      'react-dom': 'preact/compat',
-      react: 'preact/compat',
     },
   },
 });

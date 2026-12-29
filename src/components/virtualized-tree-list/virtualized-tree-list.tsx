@@ -36,7 +36,7 @@ import { CircleDisc, FilledSquareCheck } from '@/icons';
 import { usePhrases, usePrefixedId } from '@/providers';
 import { useVirtualizedTreeList, VirtualizedTreeListProvider } from '@/providers/virtualized-tree-list-provider';
 import { cn } from '@/utils';
-import { containsDeep, getActiveElement, getRoot } from '@/utils/dom';
+import { containsDeep, getActiveElement, getRoot, isPortaledEvent } from '@/utils/dom';
 
 import type { RowClickSelection } from '@/providers/tree-list-provider';
 import type { ItemInteraction, LucideIcon } from '@/types';
@@ -77,12 +77,6 @@ export type VirtualizedTreeListItemProps = {
   'aria-expanded': boolean | undefined;
   'aria-level': number;
   onClick: (e: React.MouseEvent<HTMLElement>) => void;
-  /**
-   * Double-click handler (Preact). Preact uses `onDblClick`, React uses `onDoubleClick`.
-   * Both are provided for cross-framework compatibility. See architecture.md.
-   */
-  onDblClick: () => void;
-  /** Double-click handler (React). See `onDblClick` comment above. */
   onDoubleClick: () => void;
   active: boolean;
   selected: boolean;
@@ -109,8 +103,8 @@ export type VirtualizedTreeListRenderProps<TData> = {
     tabIndex: 0;
     className: string;
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => void;
-    onFocus: () => void;
-    onBlur: () => void;
+    onFocus: (e?: React.FocusEvent<HTMLElement>) => void;
+    onBlur: (e?: React.FocusEvent<HTMLElement>) => void;
   };
 };
 
@@ -242,7 +236,7 @@ export type VirtualizedTreeListRootProps<TData = unknown> = {
 
   /** Render function that receives items and helper props */
   children: (props: VirtualizedTreeListRenderProps<TData>) => ReactNode;
-} & Omit<ComponentPropsWithoutRef<'div'>, 'children'>;
+} & Omit<ComponentPropsWithoutRef<'div'>, 'children' | 'onSelectionChange'>;
 
 //
 // * VirtualizedTreeListRoot
@@ -536,6 +530,8 @@ const VirtualizedTreeListRoot = forwardRef(
 
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent<HTMLElement>) => {
+        if (isPortaledEvent(e) || isDialogShortcutEvent(e)) return;
+
         setKeyboardActive(true);
 
         // In action mode, let Space/Enter activate the focused button
@@ -625,7 +621,6 @@ const VirtualizedTreeListRoot = forwardRef(
         // selection mode, Enter mirrors Space — it selects the active item
         // before firing onActivate.
         if (e.key === 'Enter' && activeIndex !== null) {
-          if (isDialogShortcutEvent(e)) return;
           e.preventDefault();
           const item = items[activeIndex];
           if (item && canSelect(item)) {
@@ -813,7 +808,6 @@ const VirtualizedTreeListRoot = forwardRef(
           'aria-expanded': node.hasChildren ? node.isExpanded : undefined,
           'aria-level': node.level,
           onClick: (e: React.MouseEvent<HTMLElement>) => handleRowClick(node.id, index, e),
-          onDblClick: () => onActivate?.(node.id),
           onDoubleClick: () => onActivate?.(node.id),
           active: isActive,
           selected: isSelected,
@@ -822,14 +816,16 @@ const VirtualizedTreeListRoot = forwardRef(
       [baseId, activeIndex, selection, selectionMode, handleRowClick, onActivate],
     );
 
-    const handleContainerFocus = useCallback(() => {
+    const handleContainerFocus = useCallback((e?: React.FocusEvent<HTMLElement>) => {
+      if (e != null && isPortaledEvent(e)) return;
       setFocused(true);
       if (lastInputRef.current === 'keyboard') {
         setKeyboardActive(true);
       }
     }, []);
 
-    const handleContainerBlur = useCallback(() => {
+    const handleContainerBlur = useCallback((e?: React.FocusEvent<HTMLElement>) => {
+      if (e != null && isPortaledEvent(e)) return;
       setFocused(false);
       setKeyboardActive(false);
     }, []);
@@ -914,7 +910,7 @@ const VirtualizedTreeListRoot = forwardRef(
           data-component='VirtualizedTreeList'
           id={baseId}
           ref={node => {
-            (innerRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+            innerRef.current = node;
             if (typeof ref === 'function') {
               ref(node);
             } else if (ref) {
@@ -1024,7 +1020,7 @@ export type VirtualizedTreeListActionProps = {
  * accessible via F2 action mode.
  */
 export const VirtualizedTreeListAction = ({ children }: VirtualizedTreeListActionProps): ReactElement => {
-  return cloneElement(children, { tabIndex: -1 });
+  return cloneElement(children as ReactElement<{ tabIndex?: number }>, { tabIndex: -1 });
 };
 
 VirtualizedTreeListAction.displayName = 'VirtualizedTreeList.Action';
@@ -1120,9 +1116,7 @@ export const VirtualizedTreeListRowExpandControl = forwardRef<
         )}
         onPointerDown={handlePointerDown}
         onClick={handleClick}
-        // Preact/React dual event handler. See architecture.md for details.
-        onDblClick={e => e.stopPropagation()}
-        {...{ onDoubleClick: (e: MouseEvent) => e.stopPropagation() }}
+        onDoubleClick={e => e.stopPropagation()}
         {...props}
       />
     );
@@ -1179,8 +1173,9 @@ export const VirtualizedTreeListRowSelectionControl = forwardRef<
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (isDialogShortcutEvent(e)) return;
+
       if (e.key === ' ' || e.key === 'Enter') {
-        if (isDialogShortcutEvent(e)) return;
         e.preventDefault();
         e.stopPropagation();
         const index = getItemIndex(rowId);
@@ -1210,9 +1205,7 @@ export const VirtualizedTreeListRowSelectionControl = forwardRef<
         tabIndex={-1}
         className={cn('flex size-4 cursor-pointer items-center', className)}
         onKeyDown={handleKeyDown}
-        // Preact/React dual event handler. See architecture.md for details.
-        onDblClick={e => e.stopPropagation()}
-        {...{ onDoubleClick: (e: MouseEvent) => e.stopPropagation() }}
+        onDoubleClick={e => e.stopPropagation()}
         {...props}
         onClick={handleClick}
       >
@@ -1236,9 +1229,7 @@ export const VirtualizedTreeListRowSelectionControl = forwardRef<
         className,
       )}
       onKeyDown={handleKeyDown}
-      // Preact/React dual event handler. See architecture.md for details.
-      onDblClick={e => e.stopPropagation()}
-      {...{ onDoubleClick: (e: MouseEvent) => e.stopPropagation() }}
+      onDoubleClick={e => e.stopPropagation()}
       {...props}
       onClick={handleClick}
     >

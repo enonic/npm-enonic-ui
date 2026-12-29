@@ -1,6 +1,7 @@
 import { LockKeyhole } from 'lucide-react';
 import { type ComponentPropsWithoutRef, type ForwardedRef, forwardRef, type ReactNode, type Ref } from 'react';
 
+import { RequiredFieldIndicator } from '@/components/required-field-indicator';
 import { FilledOctagonAlert } from '@/icons';
 import { usePrefixedId } from '@/providers/id-provider';
 import { cn, unwrap } from '@/utils';
@@ -70,6 +71,11 @@ export type InputProps = {
   label?: string;
   description?: ReactNode;
   error?: string;
+  /**
+   * Announces error changes through a polite live region. Defaults to `true`.
+   * Set to `false` when the consumer handles announcements; the error stays in `aria-describedby`.
+   */
+  errorLive?: boolean;
   startAddon?: string | ReactNode;
   endAddon?: string | ReactNode;
   disabled?: boolean;
@@ -101,6 +107,7 @@ const InputRoot = forwardRef<HTMLInputElement, InputProps>(
       label,
       description,
       error,
+      errorLive = true,
       startAddon,
       endAddon,
       id,
@@ -123,6 +130,7 @@ const InputRoot = forwardRef<HTMLInputElement, InputProps>(
     const describedBy =
       [unwrap(ariaDescribedBy), description && descriptionId, hasError && errorId].filter(Boolean).join(' ') ||
       undefined;
+    const isRequired = !!unwrap(required) || unwrap(ariaRequired) === true || unwrap(ariaRequired) === 'true';
     const effectiveReadOnly = readOnly || processing;
     const state = processing ? 'processing' : error ? 'error' : 'default';
 
@@ -131,11 +139,12 @@ const InputRoot = forwardRef<HTMLInputElement, InputProps>(
         {(!!label || !!description) && (
           <div className='mb-2'>
             {label && (
-              <label htmlFor={inputId} className='text-main block text-base font-semibold'>
-                <div className='flex items-center gap-2'>
-                  {readOnly && !processing && <LockKeyhole size={16} strokeWidth={2.5} />}
-                  {label}
-                </div>
+              <label htmlFor={inputId} className='text-main block text-base font-semibold [overflow-wrap:anywhere]'>
+                {readOnly && !processing && (
+                  <LockKeyhole size={16} strokeWidth={2.5} className='me-2 inline-block align-text-bottom' />
+                )}
+                {label}
+                {isRequired && <RequiredFieldIndicator />}
               </label>
             )}
 
@@ -195,13 +204,13 @@ const InputRoot = forwardRef<HTMLInputElement, InputProps>(
 
         <div
           id={errorId}
-          aria-live='polite'
+          aria-live={errorLive ? 'polite' : undefined}
           aria-atomic='true'
           className={cn('text-error flex items-center gap-2 leading-5', hasError && 'mt-2')}
         >
           {hasError && (
             <>
-              <FilledOctagonAlert size={16} aria-hidden='true' />
+              <FilledOctagonAlert size={16} className='shrink-0' aria-hidden='true' />
               {error}
             </>
           )}

@@ -32,6 +32,8 @@ npm install @enonic/ui preact @radix-ui/react-slot            # Preact
 
 </details>
 
+The package is built against React. A Preact app aliases `react`, `react-dom`, and `react/jsx-runtime` to `preact/compat` and `preact/jsx-runtime` — `@preact/preset-vite` does this in the bundler by default — and maps the same three in `tsconfig.json` `paths`, or the package's types resolve to `any`. See [Preact projects](https://enonic.github.io/npm-enonic-ui/?path=/docs/getting-started-installation--docs) for both configs.
+
 **2. Load the styles.** Components use Tailwind utility classes and render unstyled until a stylesheet is present. The prebuilt one needs no configuration:
 
 ```css
@@ -131,16 +133,18 @@ Inside a shadow root the document's theme does not reach in, even though custom 
 
 Icons used inside components are bundled — no icon package is needed for components to render.
 
-A Lucide package is needed only when you pass your own icon to a component that takes one, such as the `icon` prop on `Tab`, `Link`, or `VirtualizedTreeList`:
+A Lucide package is needed only when you pass your own icon to a component that takes one, such as `icon` on `IconButton` or `Tab.DefaultTrigger`, or `leftIcon` on `Link`:
 
 ```tsx
 import { Tab } from '@enonic/ui';
-import { Star } from 'lucide-react'; // lucide-preact in Preact projects
+import { Star } from 'lucide-react'; // or lucide-preact
 
-<Tab icon={Star} label='Favorites' />;
+<Tab.DefaultTrigger value='favorites' icon={Star}>
+  Favorites
+</Tab.DefaultTrigger>;
 ```
 
-The `icon` prop accepts either package.
+Icon props accept icons from either package.
 
 ## Requirements
 
@@ -149,10 +153,10 @@ The `icon` prop accepts either package.
 | Requirement                                     | Notes                               |
 | ----------------------------------------------- | ----------------------------------- |
 | `@radix-ui/react-slot`                          | Required — backs the `asChild` prop |
-| `react` + `react-dom` v19, **or** `preact` v10+ | Pick one framework                  |
+| `react` + `react-dom` v19, **or** `preact` v10+ | Preact needs the `react` aliases    |
 | Tailwind CSS v4                                 | Only for the `preset.css` path      |
 
-Optional peers, needed per feature:
+Optional packages, needed per feature:
 
 | Package          | Needed for                                        |
 | ---------------- | ------------------------------------------------- |
@@ -224,6 +228,14 @@ When a shortcut hides the focused step panel, focus moves to the dialog content.
 If two actions use the same shortcut, the first registered action wins until it unregisters;
 development builds warn.
 Buttons keep their ordinary focus, Enter, and Space behavior.
+
+Built-in widgets yield Cmd/Ctrl+Enter and Cmd/Ctrl+Shift+Enter to the topmost dialog when it owns
+the event. Open selectors, date and time pickers, menus, context menus, menubar menus, and staged comboboxes keep Enter
+local to select or apply values. Their closed controls yield to the dialog. Other widgets yield
+before changing selection, opening popups, or activating items.
+The dialog reserves these chords even when its action is missing, disabled, or pending. Outside
+the dialog's content and registered portals, widget keyboard behavior stays unchanged. Plain
+Enter, Shift+Enter, and modifier combinations the dialog does not own retain their existing behavior.
 
 Use `shortcutEnabled={false}` to unregister a mounted action without disabling its button; set
 it on inactive views when they share a shortcut. A disabled `Dialog.Shortcut` can render outside

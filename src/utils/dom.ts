@@ -27,11 +27,15 @@ export const getRoot = (node: Node | null | undefined): Document | ShadowRoot | 
 /**
  * The deeply focused element. From outside a shadow root `document.activeElement` reports the host
  * rather than the focused element inside it. Stops at a closed root, whose `shadowRoot` is hidden.
+ *
+ * Reads from `root` when given instead of the global document: a held reference to a closed root
+ * still sees inside it, and another frame's document has its own focus.
  */
-export const getActiveElement = (): Element | null => {
-  if (typeof document === 'undefined') return null;
+export const getActiveElement = (root?: Document | ShadowRoot | null): Element | null => {
+  const scope = root ?? (typeof document === 'undefined' ? null : document);
+  if (scope == null) return null;
 
-  let active = document.activeElement;
+  let active = scope.activeElement;
   while (active?.shadowRoot?.activeElement != null) {
     active = active.shadowRoot.activeElement;
   }
@@ -53,6 +57,18 @@ export const containsDeep = (container: Node | null | undefined, node: Node | nu
   }
   return false;
 };
+
+type BubbledEvent = { currentTarget: EventTarget | null; target: EventTarget | null };
+
+const isNode = (target: EventTarget | null): target is Node => target != null && 'nodeType' in target;
+
+/**
+ * Whether an event reached its handler from a portal rendered inside it rather than from the
+ * handler's own DOM. React bubbles events along the component tree, through portals, while Preact
+ * bubbles along the DOM. Container handlers return early on these so both runtimes behave alike.
+ */
+export const isPortaledEvent = ({ currentTarget, target }: BubbledEvent): boolean =>
+  isNode(currentTarget) && isNode(target) && !containsDeep(currentTarget, target);
 
 const AUTOFOCUS_SELECTOR = '[data-autofocus]:not([data-autofocus="false"]):not([disabled])';
 
