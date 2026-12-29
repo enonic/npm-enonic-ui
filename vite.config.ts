@@ -194,7 +194,7 @@ export default defineConfig({
     },
     sortPackageJson: false,
     sortTailwindcss: {
-      functions: ['cn', 'clsx', 'cva', 'twMerge', 'twJoin'],
+      functions: ['cn', 'cv'],
     },
   },
   // The library is built against React; Preact consumers alias `react` to `preact/compat`.

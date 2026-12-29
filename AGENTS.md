@@ -8,11 +8,12 @@ Tailwind CSS v4, Storybook.
 ```bash
 pnpm check:fix  # vp check --fix (oxc format + lint), then typecheck. Run after making changes.
 pnpm typecheck  # TypeScript only
+pnpm test       # unit tests (vp test --project unit, `src/**/*.test.{ts,tsx}`)
 pnpm lint:fix   # oxlint with fixes (vp lint --fix)
 pnpm format     # oxfmt write (vp fmt)
 ```
 
-Linting and formatting run through Vite+ (`vp`); config lives in `vite.config.ts` (`lint`/`fmt`/`staged`).
+Linting and formatting run through Vite+ (`vp`); config lives in `vite.config.ts` (`lint`/`fmt`/`staged`/`test`).
 
 `pnpm test` runs Vitest with React 19 in jsdom, the only place the source runs on React. Preact behavior is covered by
 Storybook `play` functions: `pnpm test:storybook` runs the stories tagged `interactions-smoke`.
@@ -24,7 +25,7 @@ Storybook `play` functions: `pnpm test:storybook` runs the stories tagged `inter
 | Component files, props, exports, providers, labels               | [docs/components.md](docs/components.md) |
 | Focus traps, portals, click-outside, autofocus, dialog shortcuts | [docs/patterns.md](docs/patterns.md)     |
 | Focus, effect timing, portals or events on either runtime        | [docs/runtimes.md](docs/runtimes.md)     |
-| Classes, `cn`/`cva`, color tokens                                | [docs/styling.md](docs/styling.md)       |
+| Classes, `cn`/`cv`, color tokens                                 | [docs/styling.md](docs/styling.md)       |
 | Stories and `.storybook/`                                        | [docs/storybook.md](docs/storybook.md)   |
 
 ## Rules That Break Silently
