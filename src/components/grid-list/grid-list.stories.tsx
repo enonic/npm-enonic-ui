@@ -1,11 +1,12 @@
 import { Edit2, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 
 import { Button } from '@/components/button';
 import { Checkbox } from '@/components/checkbox';
 import { GridList, type GridListProps } from '@/components/grid-list/grid-list';
 import { IconButton } from '@/components/icon-button';
+import { clickWithMouse, pressKey } from '@/testing/real-input';
 
 import type { Meta, StoryObj } from '@storybook/preact-vite';
 
@@ -435,16 +436,16 @@ export const FocusRingByInput: Story = {
     const canvas = within(canvasElement);
     const [first, second, third] = canvas.getAllByRole('gridcell') as [HTMLElement, HTMLElement, HTMLElement];
 
-    await userEvent.click(canvas.getByRole('button', { name: 'Outside' }));
-    await userEvent.click(canvas.getByRole('button', { name: 'Second' }));
+    await clickWithMouse(canvas.getByRole('button', { name: 'Outside' }));
+    await clickWithMouse(canvas.getByRole('button', { name: 'Second' }));
     await waitFor(() => expect(second).toHaveFocus());
     await expect(second.matches(':focus-visible')).toBe(false);
 
-    await userEvent.keyboard('{ArrowDown}');
+    await pressKey('ArrowDown');
     await waitFor(() => expect(third).toHaveFocus());
     await expect(third.matches(':focus-visible')).toBe(true);
 
-    await userEvent.click(canvas.getByRole('button', { name: 'First' }));
+    await clickWithMouse(canvas.getByRole('button', { name: 'First' }));
     await waitFor(() => expect(first).toHaveFocus());
     await expect(first.matches(':focus-visible')).toBe(false);
   },

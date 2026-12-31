@@ -5,11 +5,19 @@ import { GridList } from '@/components/grid-list';
 import { Toolbar } from '@/components/toolbar';
 import { byId, keyDown, render } from '@/testing/render';
 
-// jsdom ignores `focusVisible`, so these check what is passed to `focus()`. The stories check the ring itself.
-const pointerDown = async (target: Element): Promise<void> => {
+// jsdom ignores `focusVisible` and does not focus on `mousedown`, so these play the browser's part and
+// check what is passed to `focus()`. The stories check the ring itself.
+const fire = async (target: Element, type: string): Promise<void> => {
   await act(async () => {
-    target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
   });
+};
+
+const press = async (target: HTMLElement): Promise<void> => {
+  await fire(target, 'pointerdown');
+  await fire(target, 'mousedown');
+  await act(async () => target.focus());
+  await fire(target, 'click');
 };
 
 describe('useActiveItemFocus', () => {
@@ -19,58 +27,62 @@ describe('useActiveItemFocus', () => {
     focus.mockClear();
   });
 
-  const lastFocus = (): { id: string; focusVisible: boolean | undefined } => {
-    const element = focus.mock.contexts.at(-1) as HTMLElement;
-    return { id: element.id, focusVisible: focus.mock.lastCall?.[0]?.focusVisible };
-  };
-
-  it('follows the last input when a toolbar item becomes active', async () => {
-    await render(
-      <Toolbar>
-        <Toolbar.Container aria-label='Tools'>
-          <Toolbar.Item id='one'>One</Toolbar.Item>
-          <Toolbar.Item id='two'>Two</Toolbar.Item>
-          <Toolbar.Item id='three'>Three</Toolbar.Item>
-        </Toolbar.Container>
-      </Toolbar>,
+  /** Focus calls that carry options, which only the hook makes. */
+  const hookFocus = (): { target: unknown; focusVisible: boolean | undefined }[] =>
+    focus.mock.calls.flatMap(([options], i) =>
+      options == null ? [] : [{ target: focus.mock.contexts[i], focusVisible: options.focusVisible }],
     );
-    // jsdom has no layout, so the toolbar would skip every item as hidden.
-    const items = [...document.querySelectorAll<HTMLElement>('[data-component="Toolbar.Item"]')];
-    for (const item of items) item.checkVisibility = () => true;
-    const [one, two, three] = items as [HTMLElement, HTMLElement, HTMLElement];
 
-    await pointerDown(two);
-    expect(lastFocus()).toEqual({ id: two.id, focusVisible: false });
-
-    await keyDown(two, 'ArrowRight');
-    expect(lastFocus()).toEqual({ id: three.id, focusVisible: true });
-
-    await pointerDown(one);
-    expect(lastFocus()).toEqual({ id: one.id, focusVisible: false });
-  });
-
-  it.each([
-    ['text', undefined],
-    ['search', undefined],
-    ['checkbox', false],
-    ['radio', false],
-  ])('leaves the ring of a clicked input to the browser only when it takes text: %s', async (type, focusVisible) => {
+  const renderToolbar = async (): Promise<[HTMLElement, HTMLElement]> => {
     await render(
       <Toolbar>
         <Toolbar.Container aria-label='Tools'>
           <Toolbar.Item asChild>
-            <input type={type} aria-label='Find' />
+            <button id='one'>One</button>
+          </Toolbar.Item>
+          <Toolbar.Item asChild>
+            <button id='two'>Two</button>
           </Toolbar.Item>
         </Toolbar.Container>
       </Toolbar>,
     );
-    const input = document.querySelector('input')!;
+    const items = [...document.querySelectorAll<HTMLElement>('[role="toolbar"] button')] as [HTMLElement, HTMLElement];
+    // jsdom has no layout, so the toolbar would skip every item as hidden.
+    for (const item of items) item.checkVisibility = () => true;
+    return items;
+  };
 
-    await pointerDown(input);
-    expect(lastFocus()).toEqual({ id: input.id, focusVisible });
+  it('leaves a pressed item to the browser', async () => {
+    const [, two] = await renderToolbar();
+
+    await press(two);
+
+    expect(document.activeElement).toBe(two);
+    expect(hookFocus()).toEqual([]);
   });
 
-  it('moves focus from a clicked action to its grid cell without a ring', async () => {
+  it('focuses a pressed item on click when the press moved no focus', async () => {
+    const [, two] = await renderToolbar();
+
+    await fire(two, 'pointerdown');
+    await fire(two, 'mousedown');
+    expect(document.activeElement).not.toBe(two);
+
+    await fire(two, 'click');
+    expect(document.activeElement).toBe(two);
+    expect(hookFocus()).toEqual([{ target: two, focusVisible: undefined }]);
+  });
+
+  it('shows the ring when a key moves focus after a press', async () => {
+    const [one, two] = await renderToolbar();
+
+    await press(two);
+    await keyDown(two, 'ArrowLeft');
+
+    expect(hookFocus()).toEqual([{ target: one, focusVisible: true }]);
+  });
+
+  it('moves focus from a pressed action to its grid cell, leaving the ring to the browser', async () => {
     await render(
       <GridList label='Rows'>
         {['a', 'b'].map(id => (
@@ -84,15 +96,13 @@ describe('useActiveItemFocus', () => {
         ))}
       </GridList>,
     );
-    const cell = byId('b').closest('[role="gridcell"]')!;
+    const cellOf = (id: string): Element | null => byId(id).closest('[role="gridcell"]');
 
-    await pointerDown(byId('b'));
-    await act(async () => byId('b').focus());
+    await press(byId('b'));
+    expect(document.activeElement).toBe(cellOf('b'));
+    expect(hookFocus()).toEqual([{ target: cellOf('b'), focusVisible: undefined }]);
 
-    expect(document.activeElement).toBe(cell);
-    expect(lastFocus()).toEqual({ id: cell.id, focusVisible: false });
-
-    await keyDown(cell, 'ArrowUp');
-    expect(lastFocus()).toEqual({ id: byId('a').closest('[role="gridcell"]')!.id, focusVisible: true });
+    await keyDown(byId('b'), 'ArrowUp');
+    expect(hookFocus().at(-1)).toEqual({ target: cellOf('a'), focusVisible: true });
   });
 });

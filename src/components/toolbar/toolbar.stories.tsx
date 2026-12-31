@@ -16,13 +16,14 @@ import {
   Undo,
 } from 'lucide-react';
 import { useState } from 'react';
-import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 
 import { Button } from '@/components/button';
 import { IconButton } from '@/components/icon-button';
 import { Menu } from '@/components/menu';
 import { Toggle } from '@/components/toggle';
 import { Tooltip } from '@/components/tooltip';
+import { clickWithMouse, pressKey } from '@/testing/real-input';
 
 import type { Meta, StoryObj } from '@storybook/preact-vite';
 
@@ -547,7 +548,7 @@ export const FocusRingByInput: Story = {
     <div className='flex flex-col items-center gap-y-3 p-4'>
       <div className='text-subtle max-w-120 text-sm'>
         Click <strong>Outside</strong>, then <strong>Copy</strong>: no focus ring. Press an arrow key and the ring
-        appears; click another item and it goes away. The text field keeps its ring either way.
+        appears; click another item and it goes away until the next key. The text field keeps its ring either way.
       </div>
       <Button label='Outside' />
       <Toolbar>
@@ -575,20 +576,23 @@ export const FocusRingByInput: Story = {
     const paste = canvas.getByRole('button', { name: 'Paste' });
     const find = canvas.getByRole('textbox', { name: 'Find' });
 
-    // `userEvent.click` would also call `.focus()` itself, which shows a ring a real mouse press does not.
-    void fireEvent.pointerDown(copy);
+    await clickWithMouse(canvas.getByRole('button', { name: 'Outside' }));
+    await clickWithMouse(copy);
     await waitFor(() => expect(copy).toHaveFocus());
     await expect(copy.matches(':focus-visible')).toBe(false);
 
-    await userEvent.keyboard('{ArrowRight}');
+    await pressKey('ArrowRight');
     await waitFor(() => expect(paste).toHaveFocus());
     await expect(paste.matches(':focus-visible')).toBe(true);
 
-    void fireEvent.pointerDown(cut);
+    await clickWithMouse(cut);
     await waitFor(() => expect(cut).toHaveFocus());
     await expect(cut.matches(':focus-visible')).toBe(false);
 
-    await userEvent.click(find);
+    await pressKey('Shift');
+    await expect(cut.matches(':focus-visible')).toBe(true);
+
+    await clickWithMouse(find);
     await waitFor(() => expect(find).toHaveFocus());
     await expect(find.matches(':focus-visible')).toBe(true);
   },

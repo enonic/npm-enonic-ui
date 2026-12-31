@@ -1,38 +1,52 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { getInputModality, trackInputModality } from './input-modality';
+import { getPressTarget, isKeyboardInput, trackInput } from './input-modality';
 
-const createDocument = (): Document => document.implementation.createHTMLDocument();
+const trackedDocument = (): Document => {
+  const doc = document.implementation.createHTMLDocument();
+  trackInput(doc);
+  return doc;
+};
+
+const fire = (doc: Document, type: string): void => {
+  doc.body.dispatchEvent(new Event(type, { bubbles: true }));
+};
 
 describe('input modality', () => {
-  it('is unknown until the document sees input, then follows the last one', () => {
-    const doc = createDocument();
-    trackInputModality(doc);
-    expect(getInputModality(doc)).toBeUndefined();
+  it('follows the last input', () => {
+    const doc = trackedDocument();
+    expect(isKeyboardInput(doc)).toBe(false);
 
-    doc.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    expect(getInputModality(doc)).toBe('pointer');
+    fire(doc, 'keydown');
+    expect(isKeyboardInput(doc)).toBe(true);
 
-    doc.body.dispatchEvent(new Event('keydown', { bubbles: true }));
-    expect(getInputModality(doc)).toBe('keyboard');
+    fire(doc, 'pointerdown');
+    expect(isKeyboardInput(doc)).toBe(false);
+  });
+
+  it.each(['mousedown', 'click', 'keydown'])('holds the pressed node until %s', type => {
+    const doc = trackedDocument();
+
+    fire(doc, 'pointerdown');
+    expect(getPressTarget(doc)).toBe(doc.body);
+
+    fire(doc, type);
+    expect(getPressTarget(doc)).toBeNull();
   });
 
   it('records input that a handler stops from propagating', () => {
-    const doc = createDocument();
-    trackInputModality(doc);
-    doc.body.addEventListener('pointerdown', e => e.stopPropagation());
+    const doc = trackedDocument();
+    doc.body.addEventListener('keydown', e => e.stopPropagation());
 
-    doc.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    expect(getInputModality(doc)).toBe('pointer');
+    fire(doc, 'keydown');
+    expect(isKeyboardInput(doc)).toBe(true);
   });
 
   it('keeps documents apart', () => {
-    const first = createDocument();
-    const second = createDocument();
-    trackInputModality(first);
-    trackInputModality(second);
+    const first = trackedDocument();
+    const second = trackedDocument();
 
-    first.body.dispatchEvent(new Event('keydown', { bubbles: true }));
-    expect(getInputModality(second)).toBeUndefined();
+    fire(first, 'keydown');
+    expect(isKeyboardInput(second)).toBe(false);
   });
 });

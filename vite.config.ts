@@ -280,6 +280,8 @@ export default defineConfig({
       // Runs the `play` functions of stories tagged `interactions-smoke` on Preact, in a real browser.
       {
         extends: true,
+        // Imported on demand by `src/testing/real-input.ts`. Found mid-run, it would reload the page and fail the tests.
+        optimizeDeps: { include: ['vite-plus/test/browser/context'] },
         plugins: [
           storybookTest({
             configDir: path.resolve(__dirname, '.storybook'),
