@@ -46,6 +46,9 @@ the `storybook` Vitest project from `vite.config.ts`: `@storybook/addon-vitest` 
 runs it in headless Chromium. It does not need a built or running Storybook. Run `pnpm exec playwright install chromium`
 once before the first local run.
 
+To check `:focus-visible`, use `clickWithMouse` and `pressKey` from `@/testing/real-input`. `userEvent.click` from
+`storybook/test` calls `.focus()` itself, which shows a ring that a mouse press does not.
+
 All stories of one file run in the same document, one after another. `beforeEach` in `.storybook/preview.ts` unmounts
 each story after it finishes, because `@storybook/preact` does not. A story must still not rely on state that another
 story leaves outside the canvas.

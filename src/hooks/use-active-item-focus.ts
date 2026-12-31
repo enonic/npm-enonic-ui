@@ -1,6 +1,7 @@
 import { type RefObject, useLayoutEffect } from 'react';
 
 import { containsDeep, getActiveElement } from '@/utils/dom';
+import { getPressTarget, isKeyboardInput, trackInput } from '@/utils/input-modality';
 
 export type UseActiveItemFocusConfig = {
   /** Reference to the item element to focus */
@@ -49,6 +50,7 @@ export type UseActiveItemFocusConfig = {
  * - Only focus when not already focused (prevents infinite loops)
  * - Optionally check if focus is within the container (prevents hover-induced focus)
  * - Respect focus mode (roving-tabindex vs activedescendant)
+ * - Show the focus ring after a key press, and leave it to the browser after a pointer press
  *
  * @param config - Configuration object for auto-focus behavior
  *
@@ -106,6 +108,11 @@ export function useActiveItemFocus({
       return;
     }
 
+    // Every item tracks, not only the active one, so the press that activates it is already recorded.
+    const element = ref.current;
+    const doc = element.ownerDocument;
+    trackInput(doc);
+
     // Don't focus in activedescendant mode (container manages focus)
     if (focusMode === 'activedescendant') {
       return;
@@ -117,29 +124,48 @@ export function useActiveItemFocus({
     }
 
     // Don't focus if already focused
-    if (getActiveElement() === ref.current) {
+    if (getActiveElement() === element) {
       return;
     }
 
-    // Optional: Check if focus is within the container
-    // This prevents hover from causing focus when only keyboard nav should focus
-    if (checkFocusWithin?.enabled) {
-      const container = ref.current.closest(`[role="${checkFocusWithin.containerRole}"]`);
-      const focusWithinContainer = containsDeep(container, getActiveElement());
+    const focusItem = (): void => {
+      // Optional: Check if focus is within the container
+      // This prevents hover from causing focus when only keyboard nav should focus
+      if (checkFocusWithin?.enabled) {
+        const container = element.closest(`[role="${checkFocusWithin.containerRole}"]`);
+        const focusWithinContainer = containsDeep(container, getActiveElement());
 
-      if (!focusWithinContainer) {
-        return;
+        if (!focusWithinContainer) {
+          return;
+        }
       }
+
+      // Ensure the element is focusable before calling focus()
+      // When using Slot with asChild, the ref might point to a non-focusable element
+      if (typeof element.focus === 'function') {
+        onProgrammaticFocus?.();
+        // ! Never pass `false`: Chromium then keeps the ring off through later key presses, until
+        //   focus moves. `undefined` lets the browser decide.
+        element.focus({ focusVisible: isKeyboardInput(doc) || undefined });
+      }
+    };
+
+    // The browser is about to focus a pressed item itself, without a ring. Focusing it first would
+    // show one. The click covers a press that moved no focus, such as a prevented `mousedown`.
+    if (containsDeep(element, getPressTarget(doc))) {
+      const focusedAtPress = getActiveElement();
+      const handleClick = (e: MouseEvent): void => {
+        // ! A press can end without a click, as a touch scroll does, so the next click may be for
+        //   something else. Focus may also have moved on, to a popup the press opened.
+        const isOwnClick = containsDeep(element, e.composedPath()[0] as Node | undefined);
+        const focused = getActiveElement();
+        if (isOwnClick && (focused === focusedAtPress || focused === doc.body)) focusItem();
+      };
+      doc.addEventListener('click', handleClick, { capture: true, once: true });
+      return () => doc.removeEventListener('click', handleClick, true);
     }
 
-    // Ensure the element is focusable before calling focus()
-    // When using Slot with asChild, the ref might point to a non-focusable element
-    if (typeof ref.current.focus === 'function') {
-      onProgrammaticFocus?.();
-      // ? focusVisible:true preserves the focus ring across keyboard moves —
-      //   without it, browsers may drop :focus-visible on programmatic .focus().
-      ref.current.focus({ focusVisible: true });
-    }
+    focusItem();
     // ! Depend on the primitive fields of `checkFocusWithin`, not the object
     //   itself. Callers pass an inline object literal — using its identity in
     //   deps re-runs the effect every render, which fires `.focus()` during
