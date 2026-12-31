@@ -1,6 +1,25 @@
 import { type RefObject, useLayoutEffect } from 'react';
 
 import { containsDeep, getActiveElement } from '@/utils/dom';
+import { getInputModality, trackInputModality } from '@/utils/input-modality';
+
+const TEXT_FIELD_SELECTOR = [
+  'input:not([type="button"], [type="checkbox"], [type="color"], [type="file"], [type="image"], [type="radio"], [type="range"], [type="reset"], [type="submit"])',
+  'textarea',
+  '[contenteditable]:not([contenteditable="false"])',
+].join(', ');
+
+/**
+ * The `focusVisible` option for focusing an item: on after a key press, off after a pointer press.
+ * `undefined` leaves the choice to the browser: before any input, and for a pressed text field,
+ * which matches `:focus-visible` however it was focused.
+ */
+const getFocusVisible = (element: HTMLElement): boolean | undefined => {
+  const modality = getInputModality(element.ownerDocument);
+  if (modality === 'keyboard') return true;
+  if (modality === 'pointer' && !element.matches(TEXT_FIELD_SELECTOR)) return false;
+  return undefined;
+};
 
 export type UseActiveItemFocusConfig = {
   /** Reference to the item element to focus */
@@ -49,6 +68,7 @@ export type UseActiveItemFocusConfig = {
  * - Only focus when not already focused (prevents infinite loops)
  * - Optionally check if focus is within the container (prevents hover-induced focus)
  * - Respect focus mode (roving-tabindex vs activedescendant)
+ * - Show the focus ring after keyboard input only, not after a pointer press
  *
  * @param config - Configuration object for auto-focus behavior
  *
@@ -106,6 +126,9 @@ export function useActiveItemFocus({
       return;
     }
 
+    // Every item tracks, not only the active one, so the press that activates it is already recorded.
+    trackInputModality(ref.current.ownerDocument);
+
     // Don't focus in activedescendant mode (container manages focus)
     if (focusMode === 'activedescendant') {
       return;
@@ -136,9 +159,9 @@ export function useActiveItemFocus({
     // When using Slot with asChild, the ref might point to a non-focusable element
     if (typeof ref.current.focus === 'function') {
       onProgrammaticFocus?.();
-      // ? focusVisible:true preserves the focus ring across keyboard moves —
-      //   without it, browsers may drop :focus-visible on programmatic .focus().
-      ref.current.focus({ focusVisible: true });
+      // ? Explicit, because browsers judge a programmatic .focus() by the previously focused element:
+      //   they may drop the ring on a keyboard move, or keep it on a pointer press.
+      ref.current.focus({ focusVisible: getFocusVisible(ref.current) });
     }
     // ! Depend on the primitive fields of `checkFocusWithin`, not the object
     //   itself. Callers pass an inline object literal — using its identity in

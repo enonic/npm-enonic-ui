@@ -1,5 +1,6 @@
 import { Edit2, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { Button } from '@/components/button';
 import { Checkbox } from '@/components/checkbox';
@@ -404,5 +405,47 @@ export const KeyboardNavigation: Story = {
         </div>
       </div>
     );
+  },
+};
+
+export const FocusRingByInput: Story = {
+  name: 'Behavior / Focus Ring By Input',
+  tags: ['interactions-smoke'],
+  render: () => (
+    <div className='flex flex-col items-center gap-y-3 p-4'>
+      <div className='text-subtle max-w-120 text-sm'>
+        Click <strong>Outside</strong>, then <strong>Second</strong>: focus moves to the cell without a ring. Press an
+        arrow key and the ring appears; click another cell and it goes away.
+      </div>
+      <Button label='Outside' />
+      <GridList label='Projects' className='gap-1.5 p-2'>
+        {['First', 'Second', 'Third'].map(name => (
+          <GridList.Row key={name} id={name}>
+            <GridList.Cell>
+              <GridList.Action>
+                <Button label={name} />
+              </GridList.Action>
+            </GridList.Cell>
+          </GridList.Row>
+        ))}
+      </GridList>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [first, second, third] = canvas.getAllByRole('gridcell') as [HTMLElement, HTMLElement, HTMLElement];
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Outside' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Second' }));
+    await waitFor(() => expect(second).toHaveFocus());
+    await expect(second.matches(':focus-visible')).toBe(false);
+
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(third).toHaveFocus());
+    await expect(third.matches(':focus-visible')).toBe(true);
+
+    await userEvent.click(canvas.getByRole('button', { name: 'First' }));
+    await waitFor(() => expect(first).toHaveFocus());
+    await expect(first.matches(':focus-visible')).toBe(false);
   },
 };
