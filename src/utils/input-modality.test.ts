@@ -24,7 +24,7 @@ describe('input modality', () => {
     expect(isKeyboardInput(doc)).toBe(false);
   });
 
-  it.each(['mousedown', 'click', 'keydown'])('holds the pressed node until %s', type => {
+  it.each(['mousedown', 'pointercancel', 'click', 'keydown'])('holds the pressed node until %s', type => {
     const doc = trackedDocument();
 
     fire(doc, 'pointerdown');

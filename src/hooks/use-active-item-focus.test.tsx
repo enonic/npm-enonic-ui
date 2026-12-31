@@ -73,6 +73,32 @@ describe('useActiveItemFocus', () => {
     expect(hookFocus()).toEqual([{ target: two, focusVisible: undefined }]);
   });
 
+  it.each(['input', 'button'])('leaves focus on a clicked %s after a press that ended without a click', async tag => {
+    const [, two] = await renderToolbar();
+    const other = document.body.appendChild(document.createElement(tag));
+
+    await fire(two, 'pointerdown');
+    await fire(two, 'pointercancel');
+    other.focus();
+    await fire(other, 'click');
+
+    expect(document.activeElement).toBe(other);
+    expect(hookFocus()).toEqual([]);
+  });
+
+  it('leaves focus in a popup that the press opened', async () => {
+    const [, two] = await renderToolbar();
+    const input = document.body.appendChild(document.createElement('input'));
+
+    await fire(two, 'pointerdown');
+    await fire(two, 'mousedown');
+    input.focus();
+    await fire(two, 'click');
+
+    expect(document.activeElement).toBe(input);
+    expect(hookFocus()).toEqual([]);
+  });
+
   it('shows the ring when a key moves focus after a press', async () => {
     const [one, two] = await renderToolbar();
 

@@ -38,6 +38,7 @@ export const trackInput = (doc: Document): void => {
     true,
   );
   doc.addEventListener('mousedown', clearPress, true);
+  doc.addEventListener('pointercancel', clearPress, true);
   doc.addEventListener('click', clearPress, true);
 };
 

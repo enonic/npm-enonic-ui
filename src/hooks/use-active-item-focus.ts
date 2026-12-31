@@ -153,8 +153,13 @@ export function useActiveItemFocus({
     // The browser is about to focus a pressed item itself, without a ring. Focusing it first would
     // show one. The click covers a press that moved no focus, such as a prevented `mousedown`.
     if (containsDeep(element, getPressTarget(doc))) {
-      const handleClick = (): void => {
-        if (!containsDeep(element, getActiveElement())) focusItem();
+      const focusedAtPress = getActiveElement();
+      const handleClick = (e: MouseEvent): void => {
+        // ! A press can end without a click, as a touch scroll does, so the next click may be for
+        //   something else. Focus may also have moved on, to a popup the press opened.
+        const isOwnClick = containsDeep(element, e.composedPath()[0] as Node | undefined);
+        const focused = getActiveElement();
+        if (isOwnClick && (focused === focusedAtPress || focused === doc.body)) focusItem();
       };
       doc.addEventListener('click', handleClick, { capture: true, once: true });
       return () => doc.removeEventListener('click', handleClick, true);
